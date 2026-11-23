@@ -6,7 +6,7 @@ services:
     image: mysql:8.4
     ports:
       # 3306은 다른 로컬 DB가 쓰는 경우가 많아 호스트 쪽만 3307로 연다.
-      - "3307:3306"
+      - "127.0.0.1:3307:3306"
     environment:
       MYSQL_DATABASE: stage
       MYSQL_USER: stage
@@ -27,7 +27,7 @@ services:
   redis:
     image: redis:7
     ports:
-      - "6379:6379"
+      - "127.0.0.1:6379:6379"
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 5s
