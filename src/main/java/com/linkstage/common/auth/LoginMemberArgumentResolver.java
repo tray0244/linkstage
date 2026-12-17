@@ -8,6 +8,7 @@ import org.springframework.web.method.support.ModelAndViewContainer;
 
 import com.linkstage.common.exception.BusinessException;
 import com.linkstage.common.exception.ErrorCode;
+import com.linkstage.common.exception.ErrorMessage;
 
 // 10월 방식: X-Member-Id 헤더 값을 그대로 회원 번호로 쓴다. 검증하지 않는다 (로컬 전용).
 // EC2 배포 전에 로그인 토큰을 읽도록 반드시 바꾼다.
@@ -31,7 +32,7 @@ public class LoginMemberArgumentResolver implements HandlerMethodArgumentResolve
 			return Long.valueOf(value.trim());
 		}
 		catch (NumberFormatException e) {
-			throw new BusinessException(ErrorCode.UNAUTHORIZED, "회원 번호가 숫자가 아닙니다.");
+			throw new BusinessException(ErrorCode.UNAUTHORIZED, ErrorMessage.MEMBER_ID_NOT_NUMBER);
 		}
 	}
 

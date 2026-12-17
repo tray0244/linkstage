@@ -8,6 +8,7 @@ import org.springframework.stereotype.Service;
 
 import com.linkstage.common.exception.BusinessException;
 import com.linkstage.common.exception.ErrorCode;
+import com.linkstage.common.exception.ErrorMessage;
 import com.linkstage.payment.dto.PreparePaymentRequest;
 import com.linkstage.payment.dto.PreparePaymentResponse;
 import com.linkstage.payment.entity.Payment;
@@ -72,7 +73,7 @@ public class PaymentService {
 	// "공연명 N매". 100자를 넘으면 공연명을 줄인다.
 	private String orderName(HoldGroup hold) {
 		String title = scheduleRepository.findWithShow(hold.getScheduleId())
-			.orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, "회차를 찾을 수 없습니다."))
+			.orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, ErrorMessage.PAYMENT_SCHEDULE_NOT_FOUND))
 			.getShow()
 			.getTitle();
 		String suffix = " " + hold.scheduleSeatIds().size() + "매";

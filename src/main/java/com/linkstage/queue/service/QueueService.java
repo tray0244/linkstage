@@ -7,6 +7,7 @@ import org.springframework.stereotype.Service;
 import com.linkstage.common.config.QueueProperties;
 import com.linkstage.common.exception.BusinessException;
 import com.linkstage.common.exception.ErrorCode;
+import com.linkstage.common.exception.ErrorMessage;
 import com.linkstage.queue.dto.QueueResponse;
 import com.linkstage.queue.repository.QueueStore;
 import com.linkstage.show.entity.Schedule;
@@ -27,9 +28,9 @@ public class QueueService {
 	// 대기열 스위치와 관계없이 회차를 먼저 검사한다. 회차 조회는 한 번으로 있는지와 판매 중인지를 함께 본다.
 	public QueueResponse join(Long memberId, Long scheduleId) {
 		Schedule schedule = scheduleRepository.findById(scheduleId)
-			.orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, "회차를 찾을 수 없습니다: " + scheduleId));
+			.orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, ErrorMessage.SCHEDULE_NOT_FOUND + scheduleId));
 		if (!schedule.isOnSale()) {
-			throw new BusinessException(ErrorCode.NOT_ON_SALE, "판매 중인 회차가 아닙니다: " + scheduleId);
+			throw new BusinessException(ErrorCode.NOT_ON_SALE, ErrorMessage.SCHEDULE_NOT_ON_SALE + scheduleId);
 		}
 		if (!queueProperties.enabled()) {
 			return QueueResponse.admitted();
@@ -50,14 +51,14 @@ public class QueueService {
 	// 폴링용이라 DB를 보지 않고 Redis만 본다. 입장 명단을 먼저 보고, 없으면 줄을 본다.
 	public QueueResponse myPosition(Long memberId, Long scheduleId) {
 		if (!queueProperties.enabled()) {
-			throw new BusinessException(ErrorCode.NOT_FOUND, "대기열이 꺼져 있습니다.");
+			throw new BusinessException(ErrorCode.NOT_FOUND, ErrorMessage.QUEUE_DISABLED);
 		}
 		if (queueStore.isAdmitted(scheduleId, memberId, System.currentTimeMillis())) {
 			return QueueResponse.admitted();
 		}
 		return queueStore.position(scheduleId, memberId)
 			.map(QueueResponse::waiting)
-			.orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, "줄 서 있지 않습니다."));
+			.orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, ErrorMessage.NOT_IN_QUEUE));
 	}
 
 }

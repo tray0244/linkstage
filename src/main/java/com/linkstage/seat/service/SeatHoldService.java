@@ -11,6 +11,7 @@ import org.springframework.stereotype.Service;
 import com.linkstage.common.config.QueueProperties;
 import com.linkstage.common.exception.BusinessException;
 import com.linkstage.common.exception.ErrorCode;
+import com.linkstage.common.exception.ErrorMessage;
 import com.linkstage.queue.repository.QueueStore;
 import com.linkstage.seat.dto.HoldRequest;
 import com.linkstage.seat.dto.HoldResponse;
@@ -51,10 +52,10 @@ public class SeatHoldService {
 		String requestId = request.requestId();
 		List<Long> seatIds = request.seatIds().stream().sorted().toList();
 		if (new HashSet<>(seatIds).size() != seatIds.size()) {
-			throw new BusinessException(ErrorCode.INVALID_REQUEST, "같은 좌석이 두 번 들어 있습니다.");
+			throw new BusinessException(ErrorCode.INVALID_REQUEST, ErrorMessage.SEAT_DUPLICATED);
 		}
 		Schedule schedule = scheduleRepository.findWithShow(scheduleId)
-			.orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, "회차를 찾을 수 없습니다: " + scheduleId));
+			.orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, ErrorMessage.SCHEDULE_NOT_FOUND + scheduleId));
 		if (seatIds.size() > schedule.getShow().getMaxTicketsPerOrder()) {
 			throw new BusinessException(ErrorCode.TOO_MANY_SEATS);
 		}
@@ -70,7 +71,7 @@ public class SeatHoldService {
 
 		// 대기열 스위치와 관계없이 언제나 검사한다. 위에서 읽은 회차를 쓴다.
 		if (!schedule.isOnSale()) {
-			throw new BusinessException(ErrorCode.NOT_ON_SALE, "판매 중인 회차가 아닙니다: " + scheduleId);
+			throw new BusinessException(ErrorCode.NOT_ON_SALE, ErrorMessage.SCHEDULE_NOT_ON_SALE + scheduleId);
 		}
 
 		// 대기열이 켜져 있으면 입장 명단에 있고 만료되지 않은 회원만 받는다. 입장 토큰 없이 명단을 직접 본다.
@@ -81,7 +82,7 @@ public class SeatHoldService {
 
 		List<ScheduleSeat> scheduleSeats = scheduleSeatRepository.findAllBySeatIds(scheduleId, seatIds);
 		if (scheduleSeats.size() != seatIds.size()) {
-			throw new BusinessException(ErrorCode.INVALID_REQUEST, "이 회차에 없는 좌석이 있습니다.");
+			throw new BusinessException(ErrorCode.INVALID_REQUEST, ErrorMessage.SEAT_NOT_IN_SCHEDULE);
 		}
 
 		if (!seatHoldStore.hold(scheduleId, seatIds, requestId)) {
@@ -108,7 +109,7 @@ public class SeatHoldService {
 			}
 			rollback(scheduleId, seatsToRelease(first, scheduleId, seatIds), requestId);
 			checkOwner(memberId, first);
-			throw new BusinessException(ErrorCode.INVALID_REQUEST, "이미 다른 좌석으로 보낸 요청입니다. 좌석을 다시 골라 주세요.");
+			throw new BusinessException(ErrorCode.INVALID_REQUEST, ErrorMessage.REQUEST_CONTENT_MISMATCH);
 		}
 		catch (RuntimeException e) {
 			rollback(scheduleId, seatIds, requestId);
@@ -153,7 +154,7 @@ public class SeatHoldService {
 	// 결제가 끝난 선점만 막는다. RELEASED·EXPIRED는 204로 끝낸다.
 	private void checkReleasable(HoldGroupStatus status) {
 		if (status == HoldGroupStatus.CONFIRMED) {
-			throw new BusinessException(ErrorCode.INVALID_REQUEST, "결제가 끝난 좌석은 풀 수 없습니다.");
+			throw new BusinessException(ErrorCode.INVALID_REQUEST, ErrorMessage.PAID_HOLD_NOT_RELEASABLE);
 		}
 	}
 
@@ -176,7 +177,7 @@ public class SeatHoldService {
 	private void throwIfNotHolding(HoldGroupStatus status) {
 		switch (status) {
 			case CONFIRMED -> throw new BusinessException(ErrorCode.ALREADY_PAID);
-			case RELEASED -> throw new BusinessException(ErrorCode.HOLD_EXPIRED, "좌석이 풀렸습니다.");
+			case RELEASED -> throw new BusinessException(ErrorCode.HOLD_EXPIRED, ErrorMessage.HOLD_RELEASED);
 			case EXPIRED -> throw new BusinessException(ErrorCode.HOLD_EXPIRED);
 			case HOLDING -> {
 			}
@@ -187,14 +188,14 @@ public class SeatHoldService {
 	private HoldGroupStatus currentStatus(HoldGroup group) {
 		return holdGroupRepository.findById(group.getId())
 			.map(HoldGroup::getStatus)
-			.orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, "선점을 찾을 수 없습니다."));
+			.orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, ErrorMessage.HOLD_NOT_FOUND));
 	}
 
 	// 남의 선점이면 없는 것과 같게 404를 준다. 있는지 없는지도 알려 주지 않는다.
 	private HoldGroup findMine(Long memberId, String requestId) {
 		return holdGroupRepository.findWithSeatHolds(requestId)
 			.filter(g -> g.getMemberId().equals(memberId))
-			.orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, "선점을 찾을 수 없습니다."));
+			.orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, ErrorMessage.HOLD_NOT_FOUND));
 	}
 
 	// DB 저장에 실패했을 때 Redis 선점을 되돌린다.
@@ -210,13 +211,13 @@ public class SeatHoldService {
 	private void checkSameRequest(Long memberId, Long scheduleId, List<Long> seatIds, HoldGroup first) {
 		checkOwner(memberId, first);
 		if (!sameContent(first, scheduleId, seatIds)) {
-			throw new BusinessException(ErrorCode.INVALID_REQUEST, "이미 다른 좌석으로 보낸 요청입니다. 좌석을 다시 골라 주세요.");
+			throw new BusinessException(ErrorCode.INVALID_REQUEST, ErrorMessage.REQUEST_CONTENT_MISMATCH);
 		}
 	}
 
 	private void checkOwner(Long memberId, HoldGroup first) {
 		if (!first.getMemberId().equals(memberId)) {
-			throw new BusinessException(ErrorCode.INVALID_REQUEST, "이미 사용된 requestId입니다.");
+			throw new BusinessException(ErrorCode.INVALID_REQUEST, ErrorMessage.REQUEST_ID_USED);
 		}
 	}
 
