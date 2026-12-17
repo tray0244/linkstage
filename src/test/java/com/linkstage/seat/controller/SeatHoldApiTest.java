@@ -32,6 +32,11 @@ class SeatHoldApiTest {
 
 	static final long SCHEDULE_ID = 1L;
 
+	// 같은 requestId를 다른 회차로 보내는 테스트에서만 쓴다.
+	static final long OTHER_SCHEDULE_ID = 2L;
+
+	static final String OTHER_CONTENT = "이미 다른 좌석으로 보낸 요청입니다. 좌석을 다시 골라 주세요.";
+
 	@Autowired
 	WebApplicationContext context;
 
@@ -55,9 +60,15 @@ class SeatHoldApiTest {
 		redis.delete(redis.keys("schedule_seat:{" + SCHEDULE_ID + "}:*"));
 		redis.delete(redis.keys("hold_request:{" + SCHEDULE_ID + "}:*"));
 		redis.delete("queue_active:{" + SCHEDULE_ID + "}");
+		redis.delete(redis.keys("schedule_seat:{" + OTHER_SCHEDULE_ID + "}:*"));
+		redis.delete(redis.keys("hold_request:{" + OTHER_SCHEDULE_ID + "}:*"));
+		redis.delete("queue_active:{" + OTHER_SCHEDULE_ID + "}");
 		jdbc.update("DELETE sh FROM seat_hold sh JOIN hold_group g ON g.id = sh.hold_group_id WHERE g.schedule_id = ?",
 				SCHEDULE_ID);
 		jdbc.update("DELETE FROM hold_group WHERE schedule_id = ?", SCHEDULE_ID);
+		jdbc.update("DELETE sh FROM seat_hold sh JOIN hold_group g ON g.id = sh.hold_group_id WHERE g.schedule_id = ?",
+				OTHER_SCHEDULE_ID);
+		jdbc.update("DELETE FROM hold_group WHERE schedule_id = ?", OTHER_SCHEDULE_ID);
 		// 회차 상태를 바꾼 테스트가 있으므로 되돌린다.
 		jdbc.update("UPDATE schedule SET status = 'ON_SALE' WHERE id = ?", SCHEDULE_ID);
 	}
@@ -122,10 +133,38 @@ class SeatHoldApiTest {
 	}
 
 	@Test
+	void 같은_requestId로_다른_좌석을_보내면_400이고_좌석을_잡지_않는다() throws Exception {
+		hold(1, "req-1", "[1, 2]").andExpect(status().isCreated());
+
+		hold(1, "req-1", "[1, 3]").andExpect(status().isBadRequest())
+			.andExpect(jsonPath("$.code").value("INVALID_REQUEST"))
+			.andExpect(jsonPath("$.message").value(OTHER_CONTENT));
+		assertThat(redis.hasKey("schedule_seat:{" + SCHEDULE_ID + "}:3")).isFalse();
+		assertThat(redis.opsForValue().get("schedule_seat:{" + SCHEDULE_ID + "}:2")).isEqualTo("HELD:req-1");
+		assertThat(count("SELECT COUNT(*) FROM hold_group WHERE request_id = 'req-1'")).isEqualTo(1);
+	}
+
+	@Test
+	void 같은_requestId로_다른_회차를_보내면_400이고_그_회차의_좌석을_잡지_않는다() throws Exception {
+		AdmissionTestHelper.admit(redis, OTHER_SCHEDULE_ID, 1);
+		hold(1, "req-1", "[1, 2]").andExpect(status().isCreated());
+
+		hold(OTHER_SCHEDULE_ID, 1, "req-1", "[1, 2]").andExpect(status().isBadRequest())
+			.andExpect(jsonPath("$.code").value("INVALID_REQUEST"))
+			.andExpect(jsonPath("$.message").value(OTHER_CONTENT));
+		assertThat(redis.keys("schedule_seat:{" + OTHER_SCHEDULE_ID + "}:*")).isEmpty();
+		assertThat(redis.hasKey("hold_request:{" + OTHER_SCHEDULE_ID + "}:req-1")).isFalse();
+		assertThat(count("SELECT COUNT(*) FROM hold_group WHERE request_id = 'req-1'")).isEqualTo(1);
+	}
+
+	@Test
 	void 다른_회원이_쓴_requestId면_400이다() throws Exception {
 		hold(1, "req-1", "[1]").andExpect(status().isCreated());
 
-		hold(2, "req-1", "[2]").andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("INVALID_REQUEST"));
+		// 좌석이 달라도 회원을 먼저 보므로 "이미 사용된" 문구다. 다른 회원의 요청 내용을 알려 주지 않는다.
+		hold(2, "req-1", "[2]").andExpect(status().isBadRequest())
+			.andExpect(jsonPath("$.code").value("INVALID_REQUEST"))
+			.andExpect(jsonPath("$.message").value("이미 사용된 requestId입니다."));
 		assertThat(redis.hasKey("schedule_seat:{" + SCHEDULE_ID + "}:2")).isFalse();
 	}
 
@@ -288,7 +327,11 @@ class SeatHoldApiTest {
 	}
 
 	private ResultActions hold(long memberId, String requestId, String seatIds) throws Exception {
-		return mvc.perform(post("/api/schedules/{id}/holds", SCHEDULE_ID).header("X-Member-Id", memberId)
+		return hold(SCHEDULE_ID, memberId, requestId, seatIds);
+	}
+
+	private ResultActions hold(long scheduleId, long memberId, String requestId, String seatIds) throws Exception {
+		return mvc.perform(post("/api/schedules/{id}/holds", scheduleId).header("X-Member-Id", memberId)
 			.contentType(MediaType.APPLICATION_JSON)
 			.content("{\"requestId\": \"" + requestId + "\", \"seatIds\": " + seatIds + "}"));
 	}

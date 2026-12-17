@@ -59,11 +59,13 @@ public class SeatHoldService {
 			throw new BusinessException(ErrorCode.TOO_MANY_SEATS);
 		}
 
-		// 같은 requestId를 이미 처리했으면 그 결과를 그대로 돌려준다 (멱등).
+		// 같은 requestId를 이미 처리했으면 그 결과를 그대로 돌려준다 (멱등). 회차나 좌석이 다르면 400이다.
 		// 아래 판매 상태 검사보다 먼저 한다. 처리한 뒤에 판매가 끝났어도 처음 결과를 준다.
 		Optional<HoldGroup> existing = holdGroupRepository.findWithSeatHolds(requestId);
 		if (existing.isPresent()) {
-			return toResponse(memberId, existing.get());
+			HoldGroup first = existing.get();
+			checkSameRequest(memberId, scheduleId, seatIds, first);
+			return toResponse(first);
 		}
 
 		// 대기열 스위치와 관계없이 언제나 검사한다. 위에서 읽은 회차를 쓴다.
@@ -93,13 +95,20 @@ public class SeatHoldService {
 		}
 		catch (DataIntegrityViolationException e) {
 			// 같은 requestId가 동시에 두 번 와서 다른 쪽이 먼저 저장했다.
-			// 좌석은 먼저 저장한 요청의 것이므로 풀지 않고, 그 결과를 준다.
 			Optional<HoldGroup> saved = holdGroupRepository.findWithSeatHolds(requestId);
-			if (saved.isPresent()) {
-				return toResponse(memberId, saved.get());
+			if (saved.isEmpty()) {
+				rollback(scheduleId, seatIds, requestId);
+				throw e;
 			}
-			rollback(scheduleId, seatIds, requestId);
-			throw e;
+			HoldGroup first = saved.get();
+			// 내용이 같으면 좌석은 먼저 저장한 요청의 것이므로 풀지 않는다.
+			if (sameContent(first, scheduleId, seatIds)) {
+				checkOwner(memberId, first);
+				return toResponse(first);
+			}
+			rollback(scheduleId, seatsToRelease(first, scheduleId, seatIds), requestId);
+			checkOwner(memberId, first);
+			throw new BusinessException(ErrorCode.INVALID_REQUEST, "이미 다른 좌석으로 보낸 요청입니다. 좌석을 다시 골라 주세요.");
 		}
 		catch (RuntimeException e) {
 			rollback(scheduleId, seatIds, requestId);
@@ -197,10 +206,37 @@ public class SeatHoldService {
 		seatHoldStore.release(scheduleId, seatIds, requestId);
 	}
 
-	private HoldResponse toResponse(Long memberId, HoldGroup group) {
-		if (!group.getMemberId().equals(memberId)) {
+	// 회원을 먼저 본다. 다른 회원의 requestId면 그 요청의 내용을 알려 주지 않는다.
+	private void checkSameRequest(Long memberId, Long scheduleId, List<Long> seatIds, HoldGroup first) {
+		checkOwner(memberId, first);
+		if (!sameContent(first, scheduleId, seatIds)) {
+			throw new BusinessException(ErrorCode.INVALID_REQUEST, "이미 다른 좌석으로 보낸 요청입니다. 좌석을 다시 골라 주세요.");
+		}
+	}
+
+	private void checkOwner(Long memberId, HoldGroup first) {
+		if (!first.getMemberId().equals(memberId)) {
 			throw new BusinessException(ErrorCode.INVALID_REQUEST, "이미 사용된 requestId입니다.");
 		}
+	}
+
+	// 저장 충돌에서 내용이 다를 때 이 요청이 풀 좌석.
+	// 같은 회차면 두 요청의 requestId가 같아 release.lua로는 주인을 가릴 수 없으므로, 먼저 저장된 기록의 좌석은 뺀다.
+	// hold.lua에서 좌석을 비교하게 되면 좌석 빼기를 다시 본다.
+	private List<Long> seatsToRelease(HoldGroup first, Long scheduleId, List<Long> seatIds) {
+		if (!first.getScheduleId().equals(scheduleId)) {
+			return seatIds;
+		}
+		List<Long> firstSeats = seatIds(first);
+		return seatIds.stream().filter(id -> !firstSeats.contains(id)).toList();
+	}
+
+	// seatIds는 작은 번호부터 정렬된 목록이어야 한다.
+	private boolean sameContent(HoldGroup first, Long scheduleId, List<Long> seatIds) {
+		return first.getScheduleId().equals(scheduleId) && seatIds(first).equals(seatIds);
+	}
+
+	private HoldResponse toResponse(HoldGroup group) {
 		return new HoldResponse(group.getRequestId(), seatIds(group), group.getExpiresAt());
 	}
 
