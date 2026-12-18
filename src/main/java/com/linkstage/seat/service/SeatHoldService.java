@@ -163,25 +163,15 @@ public class SeatHoldService {
 	// Redis에서 이미 만료됐거나 다른 요청이 잡았으면 EXPIRED로 적고 409를 준다.
 	public HoldGroup getLiveHold(Long memberId, String requestId) {
 		HoldGroup group = findMine(memberId, requestId);
-		throwIfNotHolding(group.getStatus());
+		HoldLocker.throwIfNotHolding(group.getStatus());
 		if (!seatHoldStore.isHeldBy(group.getScheduleId(), seatIds(group), requestId)) {
 			if (!holdRecorder.markExpired(group.getId())) {
 				// 그 사이에 좌석 풀기나 결제 승인이 상태를 먼저 바꿨다. 그 상태로 답한다.
-				throwIfNotHolding(currentStatus(group));
+				HoldLocker.throwIfNotHolding(currentStatus(group));
 			}
 			throw new BusinessException(ErrorCode.HOLD_EXPIRED);
 		}
 		return group;
-	}
-
-	private void throwIfNotHolding(HoldGroupStatus status) {
-		switch (status) {
-			case CONFIRMED -> throw new BusinessException(ErrorCode.ALREADY_PAID);
-			case RELEASED -> throw new BusinessException(ErrorCode.HOLD_EXPIRED, ErrorMessage.HOLD_RELEASED);
-			case EXPIRED -> throw new BusinessException(ErrorCode.HOLD_EXPIRED);
-			case HOLDING -> {
-			}
-		}
 	}
 
 	// 이 클래스에는 트랜잭션이 없으므로 커밋된 최신 상태를 읽는다.
