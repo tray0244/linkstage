@@ -39,8 +39,10 @@ public class TestSupportService {
 		if (!scheduleRepository.existsById(scheduleId)) {
 			throw new BusinessException(ErrorCode.NOT_FOUND, ErrorMessage.SCHEDULE_NOT_FOUND + scheduleId);
 		}
-		// DB는 트랜잭션 하나로 되돌린다. payment와 seat_hold가 hold_group을 가리키므로 둘을 먼저 지운다.
+		// DB는 트랜잭션 하나로 되돌린다. 가리키는 쪽부터 지운다: reservation → payment·seat_hold → hold_group.
 		transactionTemplate.executeWithoutResult(status -> {
+			jdbc.update("DELETE r FROM reservation r JOIN hold_group g ON g.id = r.hold_group_id"
+					+ " WHERE g.schedule_id = ?", scheduleId);
 			jdbc.update("DELETE p FROM payment p JOIN hold_group g ON g.id = p.hold_group_id"
 					+ " WHERE g.schedule_id = ?", scheduleId);
 			jdbc.update("DELETE sh FROM seat_hold sh JOIN hold_group g ON g.id = sh.hold_group_id"

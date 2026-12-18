@@ -61,6 +61,8 @@ class TestSupportApiTest {
 			redis.delete(redis.keys("hold_request:{" + scheduleId + "}:*"));
 			redis.delete("queue:{" + scheduleId + "}");
 			redis.delete("queue_active:{" + scheduleId + "}");
+			jdbc.update("DELETE r FROM reservation r JOIN hold_group g ON g.id = r.hold_group_id"
+					+ " WHERE g.schedule_id = ?", scheduleId);
 			jdbc.update("DELETE p FROM payment p JOIN hold_group g ON g.id = p.hold_group_id"
 					+ " WHERE g.schedule_id = ?", scheduleId);
 			jdbc.update("DELETE sh FROM seat_hold sh JOIN hold_group g ON g.id = sh.hold_group_id"
@@ -131,6 +133,24 @@ class TestSupportApiTest {
 	}
 
 	@Test
+	void 예매가_있어도_초기화하면_그_회차의_예매만_지운다() throws Exception {
+		hold(1, 1L, "req-s1", "[1]").andExpect(status().isCreated());
+		hold(1, 2L, "req-s2", "[1]").andExpect(status().isCreated());
+		insertPayment("order-s1", "req-s1");
+		insertPayment("order-s2", "req-s2");
+		insertReservation("order-s1");
+		insertReservation("order-s2");
+
+		reset(2L).andExpect(status().isNoContent());
+
+		assertThat(count("SELECT COUNT(*) FROM reservation r JOIN hold_group g ON g.id = r.hold_group_id"
+				+ " WHERE g.schedule_id = 2")).isZero();
+		assertThat(count("SELECT COUNT(*) FROM reservation r JOIN hold_group g ON g.id = r.hold_group_id"
+				+ " WHERE g.schedule_id = 1")).isEqualTo(1);
+		assertThat(count("SELECT COUNT(*) FROM hold_group WHERE schedule_id = 2")).isZero();
+	}
+
+	@Test
 	void 초기화하면_그_회차의_대기열_키만_지운다() throws Exception {
 		redis.opsForZSet().add("queue:{1}", "1", 1);
 		redis.opsForZSet().add("queue:{2}", "1", 1);
@@ -171,6 +191,15 @@ class TestSupportApiTest {
 	private void insertPayment(String orderId, String requestId) {
 		int inserted = jdbc.update("INSERT INTO payment (order_id, member_id, hold_group_id, amount, status)"
 				+ " SELECT ?, member_id, id, 100000, 'READY' FROM hold_group WHERE request_id = ?", orderId, requestId);
+		assertThat(inserted).isEqualTo(1);
+	}
+
+	// 결제 승인이 아직 없어서 확정 예매를 직접 넣는다. 좌석 하나를 잡았으므로 1건인지 확인한다.
+	private void insertReservation(String orderId) {
+		int inserted = jdbc.update("INSERT INTO reservation"
+				+ " (member_id, schedule_seat_id, hold_group_id, payment_id, status, confirmed_at)"
+				+ " SELECT p.member_id, sh.schedule_seat_id, p.hold_group_id, p.id, 'CONFIRMED', NOW(6)"
+				+ " FROM payment p JOIN seat_hold sh ON sh.hold_group_id = p.hold_group_id WHERE p.order_id = ?", orderId);
 		assertThat(inserted).isEqualTo(1);
 	}
 

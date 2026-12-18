@@ -1,6 +1,10 @@
 spring:
   application:
     name: stage
+  config:
+    # 레포 루트의 .env를 properties 파일로 읽는다. 파일이 없어도 앱이 뜬다 (optional).
+    # 상대 경로라 레포 루트에서 실행해야 한다 (Gradle과 IntelliJ의 기본 실행 위치).
+    import: optional:file:.env[.properties]
   profiles:
     default: local
   jpa:
@@ -22,3 +26,8 @@ app:
     # 운영에서 대기열을 켜고 끄는 값이 아니라, 테스트에서 스케줄러를 멈추기 위한 값이다.
     # 운영과 로컬은 true로 두고, 테스트는 src/test/resources/application.properties에서 false로 둔다.
     scheduler-enabled: true
+
+toss:
+  # 토스 결제 키. 값은 .env에만 둔다 (결정 "토스 시크릿 키는 .env에 두고 설정에서 가져온다").
+  secret-key: ${TOSS_SECRET_KEY:}
+  client-key: ${TOSS_CLIENT_KEY:}
