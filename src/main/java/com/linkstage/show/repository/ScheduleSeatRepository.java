@@ -4,6 +4,7 @@ import java.util.Collection;
 import java.util.List;
 
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
@@ -27,5 +28,11 @@ public interface ScheduleSeatRepository extends JpaRepository<ScheduleSeat, Long
 	// schedule_seat id로 찾되, 가격을 읽을 수 있게 좌석과 등급을 함께 가져온다.
 	@Query("select ss from ScheduleSeat ss join fetch ss.seat s join fetch s.seatGrade where ss.id in :ids")
 	List<ScheduleSeat> findAllWithGradeByIds(@Param("ids") Collection<Long> ids);
+
+	// 결제 승인의 DB 확정에서 부른다. Redis가 다시 시작돼 좌석 키가 사라져도 팔린 좌석은 이 칸으로 RESERVED가 된다.
+	@Modifying
+	@Query("update ScheduleSeat ss set ss.status = com.linkstage.show.entity.ScheduleSeatStatus.RESERVED"
+			+ " where ss.id in :ids")
+	int markReserved(@Param("ids") Collection<Long> ids);
 
 }

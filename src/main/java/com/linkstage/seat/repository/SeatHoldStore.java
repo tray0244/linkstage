@@ -86,6 +86,18 @@ public class SeatHoldStore {
 		return values != null && values.stream().allMatch(held::equals);
 	}
 
+	// 좌석이 모두 이 requestId의 선점(HELD)이거나 확정(RESERVED)인지 본다 (MGET 1번). 결제 승인이 쓴다.
+	// 같은 결제 승인이 두 번 와서 먼저 온 요청이 confirm.lua를 끝냈으면 RESERVED다. 이때 만료로 보면 안 된다.
+	public boolean isHeldOrReservedBy(long scheduleId, List<Long> seatIds, String requestId) {
+		if (seatIds.isEmpty()) {
+			return false;
+		}
+		String held = "HELD:" + requestId;
+		String reserved = "RESERVED:" + requestId;
+		List<String> values = redis.opsForValue().multiGet(seatKeys(scheduleId, seatIds));
+		return values != null && values.stream().allMatch(v -> held.equals(v) || reserved.equals(v));
+	}
+
 	private static List<String> seatKeys(long scheduleId, List<Long> seatIds) {
 		List<String> keys = new ArrayList<>(seatIds.size());
 		for (long seatId : seatIds) {

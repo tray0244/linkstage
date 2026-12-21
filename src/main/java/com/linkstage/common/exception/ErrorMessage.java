@@ -36,6 +36,10 @@ public final class ErrorMessage {
 	// 결제 준비의 회차 없음은 회차 번호를 붙이지 않는다. 문구를 옮기면서 응답을 바꾸지 않으려고 따로 둔다.
 	public static final String PAYMENT_SCHEDULE_NOT_FOUND = "회차를 찾을 수 없습니다.";
 
+	public static final String PAYMENT_NOT_FOUND = "결제를 찾을 수 없습니다.";
+
+	public static final String PAYMENT_AMOUNT_MISMATCH = "결제 금액이 맞지 않습니다.";
+
 	private ErrorMessage() {
 	}
 

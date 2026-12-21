@@ -15,7 +15,7 @@ import org.springframework.data.redis.core.StringRedisTemplate;
 
 import com.linkstage.TestcontainersConfiguration;
 
-// Testcontainers가 띄운 실제 Redis에서 선점 주인 확인(isHeldBy)을 검증한다.
+// Testcontainers가 띄운 실제 Redis에서 선점 주인 확인(isHeldBy, isHeldOrReservedBy)을 검증한다.
 @Import(TestcontainersConfiguration.class)
 @SpringBootTest
 class SeatHoldOwnerTest {
@@ -73,6 +73,39 @@ class SeatHoldOwnerTest {
 		store.confirm(scheduleId, List.of(1L), "mine");
 
 		assertThat(store.isHeldBy(scheduleId, List.of(1L), "mine")).isFalse();
+	}
+
+	@Test
+	void 내가_잡거나_확정한_좌석이면_isHeldOrReservedBy가_true다() {
+		store.hold(scheduleId, List.of(1L, 2L), "mine");
+		assertThat(store.isHeldOrReservedBy(scheduleId, List.of(1L, 2L), "mine")).isTrue();
+
+		store.confirm(scheduleId, List.of(1L, 2L), "mine");
+		assertThat(redis.opsForValue().get(SeatKeys.seat(scheduleId, 1L))).isEqualTo("RESERVED:mine");
+
+		assertThat(store.isHeldOrReservedBy(scheduleId, List.of(1L, 2L), "mine")).isTrue();
+	}
+
+	@Test
+	void 다른_requestId가_잡거나_확정한_좌석이면_isHeldOrReservedBy가_false다() {
+		store.hold(scheduleId, List.of(1L), "other");
+		store.hold(scheduleId, List.of(2L), "other2");
+		store.confirm(scheduleId, List.of(2L), "other2");
+		assertThat(redis.opsForValue().get(SeatKeys.seat(scheduleId, 1L))).isEqualTo("HELD:other");
+		assertThat(redis.opsForValue().get(SeatKeys.seat(scheduleId, 2L))).isEqualTo("RESERVED:other2");
+
+		assertThat(store.isHeldOrReservedBy(scheduleId, List.of(1L), "mine")).isFalse();
+		assertThat(store.isHeldOrReservedBy(scheduleId, List.of(2L), "mine")).isFalse();
+	}
+
+	@Test
+	void 확정한_좌석_키가_하나라도_없으면_isHeldOrReservedBy가_false다() {
+		store.hold(scheduleId, List.of(1L, 2L), "mine");
+		store.confirm(scheduleId, List.of(1L, 2L), "mine");
+		redis.delete(SeatKeys.seat(scheduleId, 2L));
+		assertThat(redis.opsForValue().get(SeatKeys.seat(scheduleId, 1L))).isEqualTo("RESERVED:mine");
+
+		assertThat(store.isHeldOrReservedBy(scheduleId, List.of(1L, 2L), "mine")).isFalse();
 	}
 
 }

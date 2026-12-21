@@ -165,20 +165,48 @@ public class SeatHoldService {
 		HoldGroup group = findMine(memberId, requestId);
 		HoldLocker.throwIfNotHolding(group.getStatus());
 		if (!seatHoldStore.isHeldBy(group.getScheduleId(), seatIds(group), requestId)) {
-			if (!holdRecorder.markExpired(group.getId())) {
-				// 그 사이에 좌석 풀기나 결제 승인이 상태를 먼저 바꿨다. 그 상태로 답한다.
-				HoldLocker.throwIfNotHolding(currentStatus(group));
-			}
-			throw new BusinessException(ErrorCode.HOLD_EXPIRED);
+			expire(group);
 		}
 		return group;
 	}
 
-	// 이 클래스에는 트랜잭션이 없으므로 커밋된 최신 상태를 읽는다.
-	private HoldGroupStatus currentStatus(HoldGroup group) {
-		return holdGroupRepository.findById(group.getId())
+	// 결제 승인이 부른다. getLiveHold와 같지만, 좌석이 이 requestId로 확정(RESERVED)된 것도 살아 있다고 본다.
+	// 같은 승인이 두 번 와서 먼저 온 요청이 confirm.lua를 끝냈으면 RESERVED다. 만료로 적으면 먼저 온 요청의 확정이 실패한다.
+	public HoldGroup getConfirmableHold(Long memberId, Long holdGroupId) {
+		HoldGroup group = holdGroupRepository.findWithSeatHoldsById(holdGroupId)
+			.filter(g -> g.getMemberId().equals(memberId))
+			.orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, ErrorMessage.HOLD_NOT_FOUND));
+		HoldLocker.throwIfNotHolding(group.getStatus());
+		if (!seatHoldStore.isHeldOrReservedBy(group.getScheduleId(), seatIds(group), group.getRequestId())) {
+			expire(group);
+		}
+		return group;
+	}
+
+	// 선점의 좌석을 Redis에서 확정(RESERVED)으로 바꾼다. 하나라도 이 선점이 아니면 아무것도 바꾸지 않고 false다.
+	public boolean confirmSeats(HoldGroup group) {
+		return seatHoldStore.confirm(group.getScheduleId(), seatIds(group), group.getRequestId());
+	}
+
+	// 커밋된 최신 상태를 읽는다.
+	public HoldGroupStatus statusOf(Long holdGroupId) {
+		return holdGroupRepository.findById(holdGroupId)
 			.map(HoldGroup::getStatus)
 			.orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, ErrorMessage.HOLD_NOT_FOUND));
+	}
+
+	// Redis에서 끝난 선점을 EXPIRED로 적고 409를 준다.
+	private void expire(HoldGroup group) {
+		if (!holdRecorder.markExpired(group.getId())) {
+			// 그 사이에 좌석 풀기나 결제 승인이 상태를 먼저 바꿨다. 그 상태로 답한다.
+			HoldLocker.throwIfNotHolding(currentStatus(group));
+		}
+		throw new BusinessException(ErrorCode.HOLD_EXPIRED);
+	}
+
+	// 이 클래스에는 트랜잭션이 없으므로 커밋된 최신 상태를 읽는다.
+	private HoldGroupStatus currentStatus(HoldGroup group) {
+		return statusOf(group.getId());
 	}
 
 	// 남의 선점이면 없는 것과 같게 404를 준다. 있는지 없는지도 알려 주지 않는다.

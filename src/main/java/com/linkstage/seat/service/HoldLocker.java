@@ -28,7 +28,7 @@ public class HoldLocker {
 		throwIfNotHolding(status);
 	}
 
-	static void throwIfNotHolding(HoldGroupStatus status) {
+	public static void throwIfNotHolding(HoldGroupStatus status) {
 		switch (status) {
 			case CONFIRMED -> throw new BusinessException(ErrorCode.ALREADY_PAID);
 			case RELEASED -> throw new BusinessException(ErrorCode.HOLD_EXPIRED, ErrorMessage.HOLD_RELEASED);

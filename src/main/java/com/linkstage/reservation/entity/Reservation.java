@@ -55,4 +55,16 @@ public class Reservation {
 	@Column(name = "updated_at", insertable = false, updatable = false)
 	private LocalDateTime updatedAt;
 
+	public static Reservation confirmed(Long memberId, Long scheduleSeatId, Long holdGroupId, Long paymentId,
+			LocalDateTime confirmedAt) {
+		Reservation reservation = new Reservation();
+		reservation.memberId = memberId;
+		reservation.scheduleSeatId = scheduleSeatId;
+		reservation.holdGroupId = holdGroupId;
+		reservation.paymentId = paymentId;
+		reservation.status = ReservationStatus.CONFIRMED;
+		reservation.confirmedAt = confirmedAt;
+		return reservation;
+	}
+
 }

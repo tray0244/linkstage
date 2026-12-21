@@ -20,6 +20,9 @@ public interface HoldGroupRepository extends JpaRepository<HoldGroup, Long> {
 	@Query("select g from HoldGroup g join fetch g.seatHolds where g.requestId = :requestId")
 	Optional<HoldGroup> findWithSeatHolds(@Param("requestId") String requestId);
 
+	@Query("select g from HoldGroup g join fetch g.seatHolds where g.id = :id")
+	Optional<HoldGroup> findWithSeatHoldsById(@Param("id") Long id);
+
 	// SELECT ... FOR UPDATE. 트랜잭션이 끝날 때까지 이 행을 바꾸려는 다른 요청은 기다린다.
 	@Lock(LockModeType.PESSIMISTIC_WRITE)
 	@Query("select g from HoldGroup g where g.id = :id")
