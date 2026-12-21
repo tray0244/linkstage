@@ -3,9 +3,13 @@ package com.linkstage.common.testsupport.controller;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.List;
 
 import org.junit.jupiter.api.AfterEach;
@@ -181,6 +185,25 @@ class TestSupportApiTest {
 		return mvc.perform(post("/api/schedules/{id}/holds", scheduleId).header("X-Member-Id", memberId)
 			.contentType(MediaType.APPLICATION_JSON)
 			.content("{\"requestId\": \"" + requestId + "\", \"seatIds\": " + seatIds + "}"));
+	}
+
+	// .env에 진짜 키가 있을 수 있어, 실패해도 HTML이 보고서에 찍히지 않게 참·거짓으로만 본다.
+	@Test
+	void 결제창_페이지는_200_HTML이고_키_자리를_채우고_토스_SDK와_결제_API를_부른다() throws Exception {
+		String raw = Files.readString(Path.of("front", "payment", "checkout.html"), StandardCharsets.UTF_8);
+		assertThat(raw.contains("{{TOSS_CLIENT_KEY}}")).as("파일에 키 자리가 있다").isTrue();
+
+		String html = mvc.perform(get("/test/checkout"))
+			.andExpect(status().isOk())
+			.andExpect(content().contentTypeCompatibleWith(MediaType.TEXT_HTML))
+			.andReturn()
+			.getResponse()
+			.getContentAsString(StandardCharsets.UTF_8);
+
+		assertThat(html.contains("{{TOSS_CLIENT_KEY}}")).as("키 자리가 채워졌다").isFalse();
+		assertThat(html.contains("https://js.tosspayments.com/v2/standard")).as("토스 SDK v2").isTrue();
+		assertThat(html.contains("\"/api/payments\"")).as("결제 준비 API").isTrue();
+		assertThat(html.contains("\"/api/payments/confirm\"")).as("결제 승인 확인 API").isTrue();
 	}
 
 	private ResultActions reset(long scheduleId) throws Exception {

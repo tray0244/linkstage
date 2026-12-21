@@ -1,0 +1,104 @@
+<!doctype html>
+<!--
+  임시 페이지. 결제 승인을 토스 샌드박스로 손으로 시험한다. local 프로필의 GET /test/checkout만 이 파일을 연다.
+  프론트엔드를 따로 만들면 이 파일과 GET /test/checkout을 지운다.
+  업무 로직은 넣지 않는다. 우리 API 두 개(결제 준비, 결제 승인 확인)와 토스 SDK만 부른다.
+-->
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="toss-client-key" content="{{TOSS_CLIENT_KEY}}">
+<title>결제 시험 (local)</title>
+<script src="https://js.tosspayments.com/v2/standard"></script>
+<style>
+  body { font-family: sans-serif; max-width: 640px; margin: 2rem auto; padding: 0 1rem; }
+  label { display: block; margin: .5rem 0; }
+  input { width: 100%; padding: .3rem; }
+  button { margin-top: .5rem; padding: .4rem .8rem; }
+  pre { background: #f4f4f4; padding: 1rem; white-space: pre-wrap; word-break: break-all; }
+</style>
+</head>
+<body>
+<h1>결제 시험 (local)</h1>
+<p>Swagger에서 줄 서기와 좌석 잡기를 먼저 하고, 그때 쓴 회원 번호와 requestId를 넣는다.</p>
+<label>회원 번호 (X-Member-Id) <input id="memberId" value="1"></label>
+<label>좌석 잡기의 requestId <input id="requestId"></label>
+<button id="pay">결제 준비 후 결제창 열기</button>
+
+<h2>결과</h2>
+<pre id="out">아직 없음</pre>
+
+<script>
+  const out = document.getElementById("out");
+  const memberInput = document.getElementById("memberId");
+  const clientKey = document.querySelector('meta[name="toss-client-key"]').content;
+
+  function show(title, body) {
+    out.textContent = title + "\n" + (typeof body === "string" ? body : JSON.stringify(body, null, 2));
+  }
+
+  async function post(path, memberId, body) {
+    const res = await fetch(path, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-Member-Id": memberId },
+      body: JSON.stringify(body),
+    });
+    const text = await res.text();
+    let parsed;
+    try { parsed = JSON.parse(text); } catch (e) { parsed = text; }
+    return { status: res.status, body: parsed };
+  }
+
+  document.getElementById("pay").addEventListener("click", async () => {
+    if (!clientKey) {
+      show("클라이언트 키가 없습니다", ".env의 TOSS_CLIENT_KEY를 확인하고 앱을 다시 띄운다.");
+      return;
+    }
+    const memberId = memberInput.value.trim();
+    const requestId = document.getElementById("requestId").value.trim();
+    const prepared = await post("/api/payments", memberId, { requestId });
+    if (prepared.status !== 200) {
+      show("결제 준비 실패 " + prepared.status, prepared.body);
+      return;
+    }
+    const { orderId, amount, orderName } = prepared.body;
+    // 토스가 돌려보낼 때 회원 번호를 다시 알 수 있게 주소에 붙인다.
+    const back = window.location.origin + "/test/checkout?memberId=" + encodeURIComponent(memberId);
+    try {
+      // customerKey는 결제창을 열 때마다 새로 만든다 (토스 문서: 22~255자).
+      const payment = TossPayments(clientKey).payment({ customerKey: crypto.randomUUID() });
+      await payment.requestPayment({
+        method: "CARD",
+        amount: { currency: "KRW", value: amount },
+        orderId,
+        orderName,
+        successUrl: back + "&result=success",
+        failUrl: back + "&result=fail",
+      });
+    } catch (e) {
+      show("결제창 오류", (e.code || "") + " " + (e.message || e));
+    }
+  });
+
+  // 토스가 이 페이지로 돌려보냈을 때. 성공이면 paymentKey·orderId·amount가, 실패면 code·message가 붙어 온다.
+  (async () => {
+    const q = new URLSearchParams(window.location.search);
+    const memberId = q.get("memberId");
+    if (memberId) {
+      memberInput.value = memberId;
+    }
+    if (q.get("result") === "fail") {
+      show("결제창 실패", { code: q.get("code"), message: q.get("message"), orderId: q.get("orderId") });
+      return;
+    }
+    if (q.get("result") !== "success") {
+      return;
+    }
+    const body = { paymentKey: q.get("paymentKey"), orderId: q.get("orderId"), amount: Number(q.get("amount")) };
+    show("결제 승인 확인 요청 중", body);
+    const confirmed = await post("/api/payments/confirm", memberId, body);
+    show("결제 승인 확인 " + confirmed.status + "\npaymentKey: " + body.paymentKey, confirmed.body);
+  })();
+</script>
+</body>
+</html>
