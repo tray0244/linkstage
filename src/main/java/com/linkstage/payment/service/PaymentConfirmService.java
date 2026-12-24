@@ -4,6 +4,8 @@ import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Objects;
+import java.util.Set;
 import java.util.function.Supplier;
 
 import org.springframework.stereotype.Service;
@@ -36,6 +38,11 @@ import lombok.extern.slf4j.Slf4j;
 @Service
 @RequiredArgsConstructor
 public class PaymentConfirmService {
+
+	private static final String TOSS_DONE = "DONE";
+
+	// 승인이 실패했거나, 만료됐거나, 승인 뒤 취소된 토스 상태. 이 결제로는 더 승인되지 않는다.
+	private static final Set<String> TOSS_ENDED = Set.of("ABORTED", "EXPIRED", "CANCELED");
 
 	private final PaymentRepository paymentRepository;
 
@@ -102,32 +109,69 @@ public class PaymentConfirmService {
 			.orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, ErrorMessage.PAYMENT_NOT_FOUND));
 	}
 
+	// 토스에서 승인된 결제만 돌려준다. 비교와 상태 확인은 승인 응답과 조회 응답에 똑같이 한다.
 	private TossPayment approveAtToss(Payment payment, String paymentKey) {
+		TossPayment toss = confirmOrFind(payment, paymentKey);
+		// 멱등키가 paymentKey라서, 다른 주문의 paymentKey를 보내면 토스가 그 주문의 승인 응답을 줄 수 있다.
+		// 그 결제는 다른 주문의 것이므로 취소하지 않고 거절만 한다.
+		if (!payment.getOrderId().equals(toss.orderId()) || !Objects.equals(payment.getAmount(), toss.totalAmount())) {
+			log.warn("토스 결제가 우리 결제와 다름: orderId={}, amount={}, paymentKey={}, 토스 orderId={}, 토스 amount={}",
+					payment.getOrderId(), payment.getAmount(), paymentKey, toss.orderId(), toss.totalAmount());
+			throw new BusinessException(ErrorCode.INVALID_REQUEST, ErrorMessage.TOSS_PAYMENT_MISMATCH);
+		}
+		// 승인이 성공해도 상태를 본다. 가상계좌는 입금 전에도 승인이 성공하고, 상태가 WAITING_FOR_DEPOSIT이다.
+		if (TOSS_DONE.equals(toss.status())) {
+			return toss;
+		}
+		log.warn("토스 결제가 승인된 상태가 아님: orderId={}, paymentKey={}, status={}", payment.getOrderId(), paymentKey,
+				toss.status());
+		// IN_PROGRESS 같은 나머지 상태는 나중에 승인될 수 있다. 402를 주면 사용자가 다시 결제해 돈이 두 번 나갈 수 있다.
+		throw new BusinessException(TOSS_ENDED.contains(String.valueOf(toss.status()))
+				? ErrorCode.PAYMENT_REJECTED : ErrorCode.PAYMENT_PENDING);
+	}
+
+	private TossPayment confirmOrFind(Payment payment, String paymentKey) {
 		try {
 			return tossPaymentClient.confirm(paymentKey, payment.getOrderId(), payment.getAmount());
 		}
 		catch (TossPaymentException e) {
-			throw switch (e.getType()) {
+			return switch (e.getType()) {
 				case REJECTED -> {
 					// 결제는 READY로 둔다. 다른 카드로 다시 결제할 수 있다 (결정 "토스가 거절한 뒤 결제 기록: READY 그대로").
 					log.info("토스 승인 거절: orderId={}, code={}, message={}", payment.getOrderId(), e.getCode(),
 							e.getTossMessage());
-					yield e.getTossMessage() == null ? new BusinessException(ErrorCode.PAYMENT_REJECTED)
+					throw e.getTossMessage() == null ? new BusinessException(ErrorCode.PAYMENT_REJECTED)
 							: new BusinessException(ErrorCode.PAYMENT_REJECTED, e.getTossMessage());
 				}
-				case PROCESSING -> new BusinessException(ErrorCode.PAYMENT_PENDING);
+				case PROCESSING -> throw new BusinessException(ErrorCode.PAYMENT_PENDING);
 				case SERVER_ERROR -> {
 					log.error("토스 승인 실패 (우리 서버 문제): orderId={}, code={}, message={}", payment.getOrderId(),
 							e.getCode(), e.getTossMessage());
-					yield new BusinessException(ErrorCode.PAYMENT_FAILED);
+					throw new BusinessException(ErrorCode.PAYMENT_FAILED);
 				}
-				case UNKNOWN_RESULT -> unfinished("토스 응답 없음 또는 5xx", payment, paymentKey, e);
+				case UNKNOWN_RESULT -> {
+					log.warn("토스 승인 결과를 몰라 조회함: orderId={}, paymentKey={}, code={}", payment.getOrderId(), paymentKey,
+							e.getCode(), e);
+					yield find(payment, paymentKey);
+				}
 			};
 		}
 	}
 
+	// 조회도 실패하면 돈이 나갔는지 알 수 없다. 실패라고 답하지 않고 202를 준다.
+	private TossPayment find(Payment payment, String paymentKey) {
+		try {
+			return tossPaymentClient.find(paymentKey);
+		}
+		catch (TossPaymentException e) {
+			log.error("토스 조회 실패, 결제 결과를 모름: orderId={}, paymentKey={}, code={}", payment.getOrderId(), paymentKey,
+					e.getCode(), e);
+			throw new BusinessException(ErrorCode.PAYMENT_PENDING);
+		}
+	}
+
 	// 아직 되돌리기를 만들지 않은 실패다. 돈이 나갔을 수 있어 로그에 남기고 500을 준다.
-	// "결제 승인: 실패했을 때 되돌리기"에서 토스 조회·취소로 바꾼다.
+	// "결제 승인: 실패했을 때 되돌리기"에서 토스 취소로 바꾼다.
 	private BusinessException unfinished(String what, Payment payment, String paymentKey, Throwable cause) {
 		log.error("결제 승인 {}: 보상 필요. orderId={}, paymentKey={}", what, payment.getOrderId(), paymentKey, cause);
 		return new BusinessException(ErrorCode.PAYMENT_FAILED);
@@ -143,7 +187,7 @@ public class PaymentConfirmService {
 
 	// 토스가 준 승인 시각을 서버 시간대로 바꾼다. 다른 시각 칸도 서버 시간대로 저장한다.
 	private static LocalDateTime approvedAt(TossPayment toss) {
-		if (toss == null || toss.approvedAt() == null) {
+		if (toss.approvedAt() == null) {
 			return LocalDateTime.now();
 		}
 		return toss.approvedAt().atZoneSameInstant(ZoneId.systemDefault()).toLocalDateTime();

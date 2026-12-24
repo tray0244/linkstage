@@ -14,7 +14,7 @@ public enum TossErrorType {
 	// 우리 서버 문제 (500). 목록에 없는 4xx 코드도 여기다. 새 코드가 생기면 로그에서 보인다.
 	SERVER_ERROR,
 
-	// 응답을 못 받았거나 5xx. 토스에서 처리됐을 수 있어 조회해야 결과를 안다.
+	// 응답을 못 받았거나, 5xx이거나, 이미 처리됐거나 중복된 요청이라고 했다. 조회해야 결과를 안다.
 	UNKNOWN_RESULT;
 
 	private static final Set<String> REJECTED_CODES = Set.of("REJECT_CARD_PAYMENT", "REJECT_ACCOUNT_PAYMENT",
@@ -31,8 +31,11 @@ public enum TossErrorType {
 	private static final Set<String> PROCESSING_CODES = Set.of("IDEMPOTENT_REQUEST_PROCESSING",
 			"ALREADY_PROCESSING_REQUEST");
 
+	// 같은 결제의 앞선 승인이 성공했을 수 있다. 이 코드만으로는 결과를 알 수 없어 조회한다.
+	private static final Set<String> UNKNOWN_RESULT_CODES = Set.of("ALREADY_PROCESSED_PAYMENT", "DUPLICATED_REQUEST");
+
 	static TossErrorType of(int httpStatus, String code) {
-		if (httpStatus >= 500) {
+		if (httpStatus >= 500 || (code != null && UNKNOWN_RESULT_CODES.contains(code))) {
 			return UNKNOWN_RESULT;
 		}
 		if (code != null && REJECTED_CODES.contains(code)) {

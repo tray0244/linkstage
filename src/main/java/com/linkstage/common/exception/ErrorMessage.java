@@ -40,6 +40,8 @@ public final class ErrorMessage {
 
 	public static final String PAYMENT_AMOUNT_MISMATCH = "결제 금액이 맞지 않습니다.";
 
+	public static final String TOSS_PAYMENT_MISMATCH = "결제 정보가 주문과 맞지 않습니다.";
+
 	private ErrorMessage() {
 	}
 

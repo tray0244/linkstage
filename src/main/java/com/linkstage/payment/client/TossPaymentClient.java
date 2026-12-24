@@ -15,7 +15,7 @@ import com.linkstage.common.config.TossProperties;
 
 import lombok.RequiredArgsConstructor;
 
-// 토스 결제 승인 API를 부른다. DB 트랜잭션 밖에서 불러야 한다 (토스 응답을 기다리는 동안 DB 연결을 잡지 않게).
+// 토스 결제 승인 API와 조회 API를 부른다. DB 트랜잭션 밖에서 불러야 한다 (토스 응답을 기다리는 동안 DB 연결을 잡지 않게).
 @Component
 @RequiredArgsConstructor
 public class TossPaymentClient {
@@ -26,23 +26,35 @@ public class TossPaymentClient {
 
 	// Idempotency-Key는 paymentKey다. 같은 승인이 두 번 가도 토스는 첫 응답을 그대로 준다 (결정 "토스 멱등키는 paymentKey").
 	public TossPayment confirm(String paymentKey, String orderId, int amount) {
+		return send(tossRestClient.post()
+			.uri("/v1/payments/confirm")
+			.header("Idempotency-Key", paymentKey)
+			.contentType(MediaType.APPLICATION_JSON)
+			.body(new ConfirmBody(paymentKey, orderId, amount)));
+	}
+
+	// 결제의 지금 상태를 읽는다. 승인 결과를 모를 때 쓴다.
+	public TossPayment find(String paymentKey) {
+		return send(tossRestClient.get().uri("/v1/payments/{paymentKey}", paymentKey));
+	}
+
+	private TossPayment send(RestClient.RequestHeadersSpec<?> request) {
 		String authorization = basicAuthorization();
 		try {
-			return tossRestClient.post()
-				.uri("/v1/payments/confirm")
-				.header(HttpHeaders.AUTHORIZATION, authorization)
-				.header("Idempotency-Key", paymentKey)
-				.contentType(MediaType.APPLICATION_JSON)
-				.body(new ConfirmBody(paymentKey, orderId, amount))
-				.exchange((request, response) -> {
-					int status = response.getStatusCode().value();
-					if (response.getStatusCode().isError()) {
-						TossError error = readError(response);
-						throw new TossPaymentException(TossErrorType.of(status, error.code()), error.code(),
-								error.message(), null);
-					}
-					return response.bodyTo(TossPayment.class);
-				});
+			TossPayment payment = request.header(HttpHeaders.AUTHORIZATION, authorization).exchange((req, response) -> {
+				int status = response.getStatusCode().value();
+				if (response.getStatusCode().isError()) {
+					TossError error = readError(response);
+					throw new TossPaymentException(TossErrorType.of(status, error.code()), error.code(),
+							error.message(), null);
+				}
+				return response.bodyTo(TossPayment.class);
+			});
+			// 주문이나 금액이 없으면 우리 결제의 응답인지 비교할 수 없다. 결과를 모르는 것으로 본다.
+			if (payment == null || payment.orderId() == null || payment.totalAmount() == null) {
+				throw new TossPaymentException(TossErrorType.UNKNOWN_RESULT, null, "토스 성공 응답의 본문이 비었거나 orderId나 금액이 없습니다.", null);
+			}
+			return payment;
 		}
 		catch (ResourceAccessException e) {
 			// 연결 실패나 응답 시간 초과. 토스에서 처리됐을 수 있다.

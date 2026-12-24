@@ -127,6 +127,82 @@ class TossPaymentClientTest {
 	}
 
 	@Test
+	void 이미_처리된_결제라고_하면_UNKNOWN_RESULT다() {
+		respondError(HttpStatus.BAD_REQUEST, "ALREADY_PROCESSED_PAYMENT", "이미 처리된 결제 입니다.");
+
+		assertThatThrownBy(() -> client.confirm("pk-1", "order-1", 110000))
+			.isInstanceOfSatisfying(TossPaymentException.class,
+					e -> assertThat(e.getType()).isEqualTo(TossErrorType.UNKNOWN_RESULT));
+	}
+
+	@Test
+	void 중복된_요청이라고_하면_UNKNOWN_RESULT다() {
+		respondError(HttpStatus.BAD_REQUEST, "DUPLICATED_REQUEST", "중복된 요청입니다.");
+
+		assertThatThrownBy(() -> client.confirm("pk-1", "order-1", 110000))
+			.isInstanceOfSatisfying(TossPaymentException.class,
+					e -> assertThat(e.getType()).isEqualTo(TossErrorType.UNKNOWN_RESULT));
+	}
+
+	@Test
+	void 성공_응답의_본문이_비었으면_UNKNOWN_RESULT다() {
+		server.expect(requestTo(BASE_URL + "/v1/payments/confirm")).andRespond(withSuccess());
+
+		assertThatThrownBy(() -> client.confirm("pk-1", "order-1", 110000))
+			.isInstanceOfSatisfying(TossPaymentException.class,
+					e -> assertThat(e.getType()).isEqualTo(TossErrorType.UNKNOWN_RESULT));
+	}
+
+	@Test
+	void 성공_응답에_orderId가_없으면_UNKNOWN_RESULT다() {
+		server.expect(requestTo(BASE_URL + "/v1/payments/confirm"))
+			.andRespond(withSuccess("{\"paymentKey\":\"pk-1\",\"status\":\"DONE\",\"totalAmount\":110000}",
+					MediaType.APPLICATION_JSON));
+
+		assertThatThrownBy(() -> client.confirm("pk-1", "order-1", 110000))
+			.isInstanceOfSatisfying(TossPaymentException.class,
+					e -> assertThat(e.getType()).isEqualTo(TossErrorType.UNKNOWN_RESULT));
+	}
+
+	@Test
+	void 성공_응답에_금액이_없으면_UNKNOWN_RESULT다() {
+		server.expect(requestTo(BASE_URL + "/v1/payments/confirm"))
+			.andRespond(withSuccess("{\"paymentKey\":\"pk-1\",\"orderId\":\"order-1\",\"status\":\"DONE\"}",
+					MediaType.APPLICATION_JSON));
+
+		assertThatThrownBy(() -> client.confirm("pk-1", "order-1", 110000))
+			.isInstanceOfSatisfying(TossPaymentException.class,
+					e -> assertThat(e.getType()).isEqualTo(TossErrorType.UNKNOWN_RESULT));
+	}
+
+	@Test
+	void 조회는_Basic_인증을_넣고_paymentKey로_결제를_읽는다() {
+		String expectedAuth = "Basic "
+				+ Base64.getEncoder().encodeToString((SECRET_KEY + ":").getBytes(StandardCharsets.UTF_8));
+		server.expect(requestTo(BASE_URL + "/v1/payments/pk-1"))
+			.andExpect(method(HttpMethod.GET))
+			.andExpect(header("Authorization", expectedAuth))
+			.andRespond(withSuccess("""
+					{"paymentKey":"pk-1","orderId":"order-1","status":"IN_PROGRESS","totalAmount":110000,
+					 "approvedAt":null}""", MediaType.APPLICATION_JSON));
+
+		TossPayment payment = client.find("pk-1");
+
+		server.verify();
+		assertThat(payment).isEqualTo(new TossPayment("pk-1", "order-1", "IN_PROGRESS", 110000, null));
+	}
+
+	@Test
+	void 조회가_실패하면_토스_코드를_가진_예외다() {
+		server.expect(requestTo(BASE_URL + "/v1/payments/pk-1"))
+			.andRespond(withStatus(HttpStatus.NOT_FOUND).contentType(MediaType.APPLICATION_JSON)
+				.body("{\"code\":\"NOT_FOUND_PAYMENT\",\"message\":\"존재하지 않는 결제 정보 입니다.\"}"));
+
+		assertThatThrownBy(() -> client.find("pk-1")).isInstanceOfSatisfying(TossPaymentException.class,
+				e -> assertThat(e.getCode()).isEqualTo("NOT_FOUND_PAYMENT"));
+	}
+
+	@Test
 	void 응답을_못_받으면_UNKNOWN_RESULT다() {
 		server.expect(requestTo(BASE_URL + "/v1/payments/confirm"))
 			.andRespond(withException(new SocketTimeoutException("read timed out")));

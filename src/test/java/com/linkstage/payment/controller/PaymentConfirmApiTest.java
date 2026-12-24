@@ -23,6 +23,8 @@ import java.util.Map;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
@@ -279,14 +281,106 @@ class PaymentConfirmApiTest {
 	}
 
 	@Test
-	void 토스_응답을_못_받으면_지금은_500이다() throws Exception {
+	void 토스_응답을_못_받았는데_조회해_보니_승인됐으면_이어서_확정하고_200이다() throws Exception {
 		givenTossFails(TossErrorType.UNKNOWN_RESULT, null, "read timed out");
+		given(toss.find("pk-1")).willReturn(tossPayment("pk-1", orderId, "DONE", AMOUNT));
 
-		confirm(1, "pk-1", orderId, AMOUNT).andExpect(status().isInternalServerError())
-			.andExpect(jsonPath("$.code").value("PAYMENT_FAILED"));
+		confirm(1, "pk-1", orderId, AMOUNT).andExpect(status().isOk())
+			.andExpect(jsonPath("$.orderId").value(orderId));
 
+		verify(toss, times(1)).find("pk-1");
+		assertThat(paymentStatus("req-1")).isEqualTo("APPROVED");
+		assertThat(reservationCount()).isEqualTo(2);
+	}
+
+	@ParameterizedTest
+	@ValueSource(strings = { "ABORTED", "EXPIRED", "CANCELED" })
+	void 조회해_보니_승인되지_않고_끝났으면_402이고_결제는_READY다(String tossStatus) throws Exception {
+		givenTossFails(TossErrorType.UNKNOWN_RESULT, null, "read timed out");
+		given(toss.find("pk-1")).willReturn(tossPayment("pk-1", orderId, tossStatus, AMOUNT));
+
+		confirm(1, "pk-1", orderId, AMOUNT).andExpect(status().isPaymentRequired())
+			.andExpect(jsonPath("$.code").value("PAYMENT_REJECTED"));
+
+		assertNothingConfirmed();
+	}
+
+	@Test
+	void 조회해_보니_아직_IN_PROGRESS면_202이고_결제는_READY다() throws Exception {
+		givenTossFails(TossErrorType.UNKNOWN_RESULT, null, "read timed out");
+		given(toss.find("pk-1")).willReturn(tossPayment("pk-1", orderId, "IN_PROGRESS", AMOUNT));
+
+		confirm(1, "pk-1", orderId, AMOUNT).andExpect(status().isAccepted())
+			.andExpect(jsonPath("$.code").value("PAYMENT_PENDING"));
+
+		assertNothingConfirmed();
+	}
+
+	@Test
+	void 조회도_실패하면_202이고_결제는_READY다() throws Exception {
+		givenTossFails(TossErrorType.UNKNOWN_RESULT, null, "read timed out");
+		given(toss.find("pk-1"))
+			.willThrow(new TossPaymentException(TossErrorType.UNKNOWN_RESULT, null, "read timed out", null));
+
+		confirm(1, "pk-1", orderId, AMOUNT).andExpect(status().isAccepted())
+			.andExpect(jsonPath("$.code").value("PAYMENT_PENDING"));
+
+		verify(toss, times(1)).find("pk-1");
+		assertNothingConfirmed();
+	}
+
+	// 가상계좌는 입금 전에도 토스 승인이 성공한다. 이때 토스 상태는 WAITING_FOR_DEPOSIT이다.
+	@Test
+	void 승인이_성공해도_입금_전인_가상계좌면_202이고_예매를_만들지_않는다() throws Exception {
+		given(toss.confirm("pk-1", orderId, AMOUNT))
+			.willReturn(new TossPayment("pk-1", orderId, "WAITING_FOR_DEPOSIT", AMOUNT, null));
+
+		confirm(1, "pk-1", orderId, AMOUNT).andExpect(status().isAccepted())
+			.andExpect(jsonPath("$.code").value("PAYMENT_PENDING"));
+
+		verify(toss, never()).find(anyString());
+		assertNothingConfirmed();
+	}
+
+	// 회원 2가 pk-2로 결제를 끝냈다. 회원 1이 자기 주문에 pk-2를 보내면, 토스는 멱등키가 같아 회원 2 주문의 승인 응답을 준다.
+	@Test
+	void 다른_주문의_paymentKey를_보내면_400이고_두_결제가_모두_그대로다() throws Exception {
+		String otherOrderId = prepare(2, "req-2");
+		confirm(2, "pk-2", otherOrderId, 110000).andExpect(status().isOk());
+		assertThat(reservationCount()).isEqualTo(1);
+		given(toss.confirm("pk-2", orderId, AMOUNT)).willReturn(tossPayment("pk-2", otherOrderId, "DONE", 110000));
+
+		confirm(1, "pk-2", orderId, AMOUNT).andExpect(status().isBadRequest())
+			.andExpect(jsonPath("$.code").value("INVALID_REQUEST"))
+			.andExpect(jsonPath("$.message").value("결제 정보가 주문과 맞지 않습니다."));
+
+		assertThat(paymentStatus("req-2")).isEqualTo("APPROVED");
+		assertThat(holdStatus("req-2")).isEqualTo("CONFIRMED");
+		assertThat(redis.opsForValue().get(seatKey(3))).isEqualTo("RESERVED:req-2");
+		assertThat(reservationCount()).isEqualTo(1);
 		assertThat(paymentStatus("req-1")).isEqualTo("READY");
-		assertThat(reservationCount()).isZero();
+		assertThat(redis.opsForValue().get(seatKey(1))).isEqualTo("HELD:req-1");
+	}
+
+	@Test
+	void 토스가_준_금액만_달라도_400이고_아무것도_바꾸지_않는다() throws Exception {
+		given(toss.confirm("pk-1", orderId, AMOUNT)).willReturn(tossPayment("pk-1", orderId, "DONE", AMOUNT - 1));
+
+		confirm(1, "pk-1", orderId, AMOUNT).andExpect(status().isBadRequest())
+			.andExpect(jsonPath("$.message").value("결제 정보가 주문과 맞지 않습니다."));
+
+		assertNothingConfirmed();
+	}
+
+	@Test
+	void 조회_응답의_orderId가_달라도_400이고_아무것도_바꾸지_않는다() throws Exception {
+		givenTossFails(TossErrorType.UNKNOWN_RESULT, "ALREADY_PROCESSED_PAYMENT", "이미 처리된 결제 입니다.");
+		given(toss.find("pk-1")).willReturn(tossPayment("pk-1", "other-order", "DONE", AMOUNT));
+
+		confirm(1, "pk-1", orderId, AMOUNT).andExpect(status().isBadRequest())
+			.andExpect(jsonPath("$.message").value("결제 정보가 주문과 맞지 않습니다."));
+
+		assertNothingConfirmed();
 	}
 
 	@Test
@@ -310,6 +404,17 @@ class PaymentConfirmApiTest {
 		mvc.perform(post("/api/payments/confirm").contentType(MediaType.APPLICATION_JSON)
 			.content("{\"paymentKey\": \"pk-1\", \"orderId\": \"" + orderId + "\", \"amount\": " + AMOUNT + "}"))
 			.andExpect(status().isUnauthorized());
+	}
+
+	private void assertNothingConfirmed() {
+		assertThat(paymentStatus("req-1")).isEqualTo("READY");
+		assertThat(holdStatus("req-1")).isEqualTo("HOLDING");
+		assertThat(redis.opsForValue().get(seatKey(1))).isEqualTo("HELD:req-1");
+		assertThat(reservationCount()).isZero();
+	}
+
+	private static TossPayment tossPayment(String paymentKey, String orderId, String status, int amount) {
+		return new TossPayment(paymentKey, orderId, status, amount, TOSS_APPROVED_AT);
 	}
 
 	private void givenTossFails(TossErrorType type, String code, String message) {
