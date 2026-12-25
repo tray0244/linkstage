@@ -15,10 +15,12 @@ import com.linkstage.common.config.TossProperties;
 
 import lombok.RequiredArgsConstructor;
 
-// 토스 결제 승인 API와 조회 API를 부른다. DB 트랜잭션 밖에서 불러야 한다 (토스 응답을 기다리는 동안 DB 연결을 잡지 않게).
+// 토스 결제 승인·조회·취소 API를 부른다. DB 트랜잭션 밖에서 불러야 한다 (토스 응답을 기다리는 동안 DB 연결을 잡지 않게).
 @Component
 @RequiredArgsConstructor
 public class TossPaymentClient {
+
+	private static final String ALREADY_CANCELED = "ALREADY_CANCELED_PAYMENT";
 
 	private final RestClient tossRestClient;
 
@@ -36,6 +38,22 @@ public class TossPaymentClient {
 	// 결제의 지금 상태를 읽는다. 승인 결과를 모를 때 쓴다.
 	public TossPayment find(String paymentKey) {
 		return send(tossRestClient.get().uri("/v1/payments/{paymentKey}", paymentKey));
+	}
+
+	// 결제 전액을 취소한다 (cancelAmount를 보내지 않으면 전액이다). 이미 취소된 결제면 성공으로 본다.
+	public void cancel(String paymentKey, String cancelReason) {
+		try {
+			send(tossRestClient.post()
+				.uri("/v1/payments/{paymentKey}/cancel", paymentKey)
+				.header("Idempotency-Key", paymentKey)
+				.contentType(MediaType.APPLICATION_JSON)
+				.body(new CancelBody(cancelReason)));
+		}
+		catch (TossPaymentException e) {
+			if (!ALREADY_CANCELED.equals(e.getCode())) {
+				throw e;
+			}
+		}
 	}
 
 	private TossPayment send(RestClient.RequestHeadersSpec<?> request) {
@@ -88,6 +106,9 @@ public class TossPaymentClient {
 	}
 
 	record ConfirmBody(String paymentKey, String orderId, int amount) {
+	}
+
+	record CancelBody(String cancelReason) {
 	}
 
 	@JsonIgnoreProperties(ignoreUnknown = true)

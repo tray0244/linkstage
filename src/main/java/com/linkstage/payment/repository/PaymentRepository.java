@@ -31,4 +31,14 @@ public interface PaymentRepository extends JpaRepository<Payment, Long> {
 	int approveIfReady(@Param("id") Long id, @Param("paymentKey") String paymentKey,
 			@Param("approvedAt") LocalDateTime approvedAt);
 
+	// READY나 CLOSED일 때만 취소로 바꾼다. 이미 승인된 결제는 바꾸지 않는다 (0행).
+	// CLOSED도 바꾸는 까닭: 토스 승인 사이에 좌석이 풀리면 결제가 먼저 닫힌다. 그래도 돈은 나갔으므로 취소로 남긴다.
+	@Modifying
+	@Query("update Payment p set p.status = com.linkstage.payment.entity.PaymentStatus.CANCELED,"
+			+ " p.paymentKey = :paymentKey, p.failReason = :failReason"
+			+ " where p.id = :id and p.status in (com.linkstage.payment.entity.PaymentStatus.READY,"
+			+ " com.linkstage.payment.entity.PaymentStatus.CLOSED)")
+	int cancelIfReadyOrClosed(@Param("id") Long id, @Param("paymentKey") String paymentKey,
+			@Param("failReason") String failReason);
+
 }

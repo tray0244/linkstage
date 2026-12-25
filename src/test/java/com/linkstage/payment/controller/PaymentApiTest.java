@@ -168,6 +168,24 @@ class PaymentApiTest {
 			.andExpect(jsonPath("$.message").value("좌석이 풀렸습니다."));
 	}
 
+	// 승인할 때 Redis 오류가 나 되돌린 결제다. 좌석은 아직 HELD이고 선점도 HOLDING이라, 상태를 보지 않으면 결제창이 다시 열린다.
+	@Test
+	void 되돌려_CANCELED인_결제면_409이고_결제를_다시_주지_않는다() throws Exception {
+		hold(1, "req-1", "[1]").andExpect(status().isCreated());
+		prepare(1, "req-1").andExpect(status().isOk());
+		assertThat(jdbc.update("UPDATE payment p JOIN hold_group g ON g.id = p.hold_group_id SET p.status = 'CANCELED',"
+				+ " p.payment_key = 'pk-1', p.fail_reason = 'CONFIRM_FAILED' WHERE g.request_id = 'req-1'")).isEqualTo(1);
+		assertThat(redis.opsForValue().get("schedule_seat:{" + SCHEDULE_ID + "}:1")).isEqualTo("HELD:req-1");
+
+		prepare(1, "req-1").andExpect(status().isConflict())
+			.andExpect(jsonPath("$.code").value("HOLD_EXPIRED"))
+			.andExpect(jsonPath("$.message").value("예매를 확정하지 못한 결제입니다. 좌석을 다시 골라 주세요."))
+			.andExpect(jsonPath("$.orderId").doesNotExist());
+
+		assertThat(holdStatus("req-1")).isEqualTo("HOLDING");
+		assertThat(paymentCount("req-1")).isEqualTo(1);
+	}
+
 	@Test
 	void 결제가_끝난_선점이면_409_ALREADY_PAID다() throws Exception {
 		hold(1, "req-1", "[1]").andExpect(status().isCreated());

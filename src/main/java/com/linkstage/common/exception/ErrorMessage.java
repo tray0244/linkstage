@@ -42,6 +42,13 @@ public final class ErrorMessage {
 
 	public static final String TOSS_PAYMENT_MISMATCH = "결제 정보가 주문과 맞지 않습니다.";
 
+	public static final String PAYMENT_CANCELED_HOLD_EXPIRED = "좌석이 만료되어 결제를 취소했습니다.";
+
+	public static final String PAYMENT_CANCELED_CONFIRM_FAILED = "예매를 확정하지 못해 결제를 취소했습니다.";
+
+	// 이미 취소로 적힌 결제로 결제 준비나 승인을 다시 부를 때. 환불이 끝났는지 모르므로 취소했다고 말하지 않는다.
+	public static final String PAYMENT_ALREADY_CANCELED = "예매를 확정하지 못한 결제입니다. 좌석을 다시 골라 주세요.";
+
 	private ErrorMessage() {
 	}
 

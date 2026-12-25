@@ -4,6 +4,7 @@ import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.linkstage.payment.entity.Payment;
+import com.linkstage.payment.entity.PaymentCancelReason;
 import com.linkstage.payment.repository.PaymentRepository;
 import com.linkstage.seat.service.HoldLocker;
 
@@ -26,6 +27,13 @@ class PaymentRecorder {
 	public Payment save(Payment payment) {
 		holdLocker.lockHolding(payment.getHoldGroupId());
 		return paymentRepository.saveAndFlush(payment);
+	}
+
+	// READY나 CLOSED일 때만 CANCELED로 바꾸고, 바꿨으면 true를 준다.
+	// false면 같은 승인을 처리한 다른 요청이 결제를 먼저 승인했거나 취소했다. 부른 쪽이 다시 읽어서 답한다.
+	@Transactional
+	public boolean markCanceled(Long paymentId, String paymentKey, PaymentCancelReason reason) {
+		return paymentRepository.cancelIfReadyOrClosed(paymentId, paymentKey, reason.name()) > 0;
 	}
 
 }

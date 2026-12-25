@@ -12,6 +12,7 @@ import com.linkstage.common.exception.ErrorMessage;
 import com.linkstage.payment.dto.PreparePaymentRequest;
 import com.linkstage.payment.dto.PreparePaymentResponse;
 import com.linkstage.payment.entity.Payment;
+import com.linkstage.payment.entity.PaymentStatus;
 import com.linkstage.payment.repository.PaymentRepository;
 import com.linkstage.seat.entity.HoldGroup;
 import com.linkstage.seat.service.SeatHoldService;
@@ -47,6 +48,10 @@ public class PaymentService {
 		// 같은 선점으로 다시 부르면 이미 있는 결제를 그대로 준다.
 		Optional<Payment> existing = paymentRepository.findByHoldGroupId(hold.getId());
 		if (existing.isPresent()) {
+			// 승인을 되돌린 결제로는 예매가 생기지 않는다. 결제창을 열기 전에 알린다.
+			if (existing.get().getStatus() == PaymentStatus.CANCELED) {
+				throw new BusinessException(ErrorCode.HOLD_EXPIRED, ErrorMessage.PAYMENT_ALREADY_CANCELED);
+			}
 			return toResponse(existing.get(), orderName);
 		}
 

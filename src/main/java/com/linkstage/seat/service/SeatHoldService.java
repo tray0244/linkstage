@@ -188,6 +188,12 @@ public class SeatHoldService {
 		return seatHoldStore.confirm(group.getScheduleId(), seatIds(group), group.getRequestId());
 	}
 
+	// confirmSeats가 확정한 좌석을 Redis에서 지운다. 결제 승인을 되돌릴 때만 부른다.
+	// 선점 기록은 HOLDING으로 둔다. 다음에 결제 준비나 좌석 풀기가 오면 만료로 적는다.
+	public void unconfirmSeats(HoldGroup group) {
+		seatHoldStore.unconfirm(group.getScheduleId(), seatIds(group), group.getRequestId());
+	}
+
 	// 커밋된 최신 상태를 읽는다.
 	public HoldGroupStatus statusOf(Long holdGroupId) {
 		return holdGroupRepository.findById(holdGroupId)

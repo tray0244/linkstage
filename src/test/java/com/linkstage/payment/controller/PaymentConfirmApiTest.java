@@ -5,6 +5,8 @@ import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
+import static org.mockito.BDDMockito.willAnswer;
+import static org.mockito.BDDMockito.willThrow;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -19,6 +21,7 @@ import java.time.OffsetDateTime;
 import java.time.ZoneId;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicReference;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -125,6 +128,7 @@ class PaymentConfirmApiTest {
 			.andExpect(jsonPath("$.seats[1].grade").value("S"));
 
 		verify(toss, times(1)).confirm("pk-1", orderId, AMOUNT);
+		verify(toss, never()).cancel(anyString(), anyString());
 		Map<String, Object> payment = jdbc.queryForMap(
 				"SELECT p.status, p.payment_key FROM payment p WHERE p.order_id = ?", orderId);
 		assertThat(payment.get("status")).isEqualTo("APPROVED");
@@ -354,6 +358,8 @@ class PaymentConfirmApiTest {
 			.andExpect(jsonPath("$.code").value("INVALID_REQUEST"))
 			.andExpect(jsonPath("$.message").value("결제 정보가 주문과 맞지 않습니다."));
 
+		// pk-2는 회원 2의 결제다. 취소하면 회원 2가 환불된다.
+		verify(toss, never()).cancel(anyString(), anyString());
 		assertThat(paymentStatus("req-2")).isEqualTo("APPROVED");
 		assertThat(holdStatus("req-2")).isEqualTo("CONFIRMED");
 		assertThat(redis.opsForValue().get(seatKey(3))).isEqualTo("RESERVED:req-2");
@@ -384,19 +390,132 @@ class PaymentConfirmApiTest {
 	}
 
 	@Test
-	void 토스_승인_사이에_Redis_선점이_끝나면_지금은_500이고_예매를_만들지_않는다() throws Exception {
+	void 토스_승인_사이에_Redis_선점이_끝나면_토스를_취소하고_409다() throws Exception {
 		given(toss.confirm(anyString(), anyString(), anyInt())).willAnswer(inv -> {
 			// 토스를 기다리는 동안 선점 시간이 끝나 좌석 키가 사라진 상태를 만든다.
 			redis.delete(seatKey(1));
-			return new TossPayment(inv.getArgument(0), inv.getArgument(1), "DONE", inv.getArgument(2), TOSS_APPROVED_AT);
+			return tossPayment("pk-1", orderId, "DONE", AMOUNT);
 		});
 
-		confirm(1, "pk-1", orderId, AMOUNT).andExpect(status().isInternalServerError())
-			.andExpect(jsonPath("$.code").value("PAYMENT_FAILED"));
+		confirm(1, "pk-1", orderId, AMOUNT).andExpect(status().isConflict())
+			.andExpect(jsonPath("$.code").value("HOLD_EXPIRED"))
+			.andExpect(jsonPath("$.message").value("좌석이 만료되어 결제를 취소했습니다."));
 
-		assertThat(reservationCount()).isZero();
+		verify(toss, times(1)).cancel("pk-1", "좌석 만료로 자동 취소");
+		assertCanceled("HOLD_EXPIRED");
 		assertThat(holdStatus("req-1")).isEqualTo("HOLDING");
+		// confirm.lua는 하나라도 내 선점이 아니면 아무것도 바꾸지 않는다.
 		assertThat(redis.opsForValue().get(seatKey(21))).isEqualTo("HELD:req-1");
+	}
+
+	// 돈은 나갔는데 결제가 이미 닫힌 경우다. 닫힌 결제도 취소로 바꿔야 한다.
+	@Test
+	void 토스_승인_사이에_좌석을_풀어_결제가_닫혔어도_토스를_취소하고_CANCELED로_바꾼다() throws Exception {
+		given(toss.confirm(anyString(), anyString(), anyInt())).willAnswer(inv -> {
+			mvc.perform(delete("/api/holds/{requestId}", "req-1").header("X-Member-Id", 1))
+				.andExpect(status().isNoContent());
+			assertThat(paymentStatus("req-1")).isEqualTo("CLOSED");
+			return tossPayment("pk-1", orderId, "DONE", AMOUNT);
+		});
+
+		confirm(1, "pk-1", orderId, AMOUNT).andExpect(status().isConflict())
+			.andExpect(jsonPath("$.message").value("좌석이 만료되어 결제를 취소했습니다."));
+
+		verify(toss, times(1)).cancel("pk-1", "좌석 만료로 자동 취소");
+		assertCanceled("HOLD_EXPIRED");
+		assertThat(holdStatus("req-1")).isEqualTo("RELEASED");
+	}
+
+	// 좌석 1에 회원 2의 예매가 이미 있어서 active_seat_uk가 DB 확정을 막는다. Redis가 다시 시작돼 팔린 좌석을 또 잡으면 이렇게 된다.
+	@Test
+	void DB_확정이_실패하면_모두_되돌리고_토스를_취소하고_RESERVED를_지우고_409다() throws Exception {
+		insertReservationOfOther(1);
+		AtomicReference<String> paymentAtCancel = new AtomicReference<>();
+		AtomicReference<String> seatAtCancel = new AtomicReference<>();
+		willAnswer(inv -> {
+			paymentAtCancel.set(paymentStatus("req-1"));
+			seatAtCancel.set(redis.opsForValue().get(seatKey(1)));
+			return null;
+		}).given(toss).cancel(anyString(), anyString());
+
+		confirm(1, "pk-1", orderId, AMOUNT).andExpect(status().isConflict())
+			.andExpect(jsonPath("$.code").value("HOLD_EXPIRED"))
+			.andExpect(jsonPath("$.message").value("예매를 확정하지 못해 결제를 취소했습니다."));
+
+		verify(toss, times(1)).cancel("pk-1", "예매 확정 실패로 자동 취소");
+		// 토스를 취소할 때 CANCELED는 이미 적혀 있고, confirm.lua가 바꾼 좌석은 아직 그대로다.
+		assertThat(paymentAtCancel.get()).isEqualTo("CANCELED");
+		assertThat(seatAtCancel.get()).isEqualTo("RESERVED:req-1");
+		assertCanceled("CONFIRM_FAILED");
+		assertReservedDeleted();
+		// DB 확정에서 바꾼 것은 모두 되돌려진다.
+		assertThat(holdStatus("req-1")).isEqualTo("HOLDING");
+		assertThat(jdbc.queryForList("SELECT sh.status FROM seat_hold sh JOIN hold_group g ON g.id = sh.hold_group_id"
+				+ " WHERE g.request_id = 'req-1'", String.class)).containsExactly("HELD", "HELD");
+		assertThat(seatStatuses(1, 21)).containsOnly("AVAILABLE");
+	}
+
+	// 좌석 키에 문자열이 아닌 값을 넣어 Lua의 GET이 오류를 내게 한다. confirm.lua도 unconfirm.lua도 실패한다.
+	@Test
+	void confirm_lua에서_Redis_오류가_나면_토스를_취소하고_RESERVED를_지우지_못해도_409다() throws Exception {
+		given(toss.confirm(anyString(), anyString(), anyInt())).willAnswer(inv -> {
+			redis.delete(seatKey(1));
+			redis.opsForList().rightPush(seatKey(1), "not-a-string");
+			return tossPayment("pk-1", orderId, "DONE", AMOUNT);
+		});
+
+		confirm(1, "pk-1", orderId, AMOUNT).andExpect(status().isConflict())
+			.andExpect(jsonPath("$.message").value("예매를 확정하지 못해 결제를 취소했습니다."));
+
+		verify(toss, times(1)).cancel("pk-1", "예매 확정 실패로 자동 취소");
+		assertCanceled("CONFIRM_FAILED");
+	}
+
+	@Test
+	void 토스_취소가_실패하면_202이고_CANCELED로_남기고_RESERVED는_지운다() throws Exception {
+		insertReservationOfOther(1);
+		willThrow(new TossPaymentException(TossErrorType.UNKNOWN_RESULT, null, "read timed out", null)).given(toss)
+			.cancel(anyString(), anyString());
+
+		confirm(1, "pk-1", orderId, AMOUNT).andExpect(status().isAccepted())
+			.andExpect(jsonPath("$.code").value("PAYMENT_PENDING"));
+
+		verify(toss, times(1)).cancel("pk-1", "예매 확정 실패로 자동 취소");
+		assertCanceled("CONFIRM_FAILED");
+		assertReservedDeleted();
+	}
+
+	// 회원 2의 결제에 pk-1을 넣어 둔다. 그러면 payment_key UNIQUE 때문에 DB 확정도, CANCELED 적기도 실패한다.
+	@Test
+	void CANCELED를_적지_못하면_202이고_토스를_취소하지_않고_RESERVED를_남긴다() throws Exception {
+		assertThat(jdbc.update("UPDATE payment p JOIN hold_group g ON g.id = p.hold_group_id"
+				+ " SET p.payment_key = 'pk-1' WHERE g.request_id = 'req-2'")).isEqualTo(1);
+
+		confirm(1, "pk-1", orderId, AMOUNT).andExpect(status().isAccepted())
+			.andExpect(jsonPath("$.code").value("PAYMENT_PENDING"));
+
+		verify(toss, never()).cancel(anyString(), anyString());
+		assertThat(paymentStatus("req-1")).isEqualTo("READY");
+		assertThat(redis.opsForValue().get(seatKey(1))).isEqualTo("RESERVED:req-1");
+		assertThat(redis.opsForValue().get(seatKey(21))).isEqualTo("RESERVED:req-1");
+		assertThat(reservationCount("req-1")).isZero();
+	}
+
+	@Test
+	void 취소한_결제로_다시_승인하면_토스를_부르지_않고_409다() throws Exception {
+		insertReservationOfOther(1);
+		confirm(1, "pk-1", orderId, AMOUNT).andExpect(status().isConflict());
+		assertCanceled("CONFIRM_FAILED");
+		// RESERVED를 지우지 못한 상태를 만든다. 좌석 키가 남아 있으면 선점 검사는 통과한다.
+		redis.opsForValue().set(seatKey(1), "RESERVED:req-1");
+		redis.opsForValue().set(seatKey(21), "RESERVED:req-1");
+
+		confirm(1, "pk-1", orderId, AMOUNT).andExpect(status().isConflict())
+			.andExpect(jsonPath("$.code").value("HOLD_EXPIRED"))
+			.andExpect(jsonPath("$.message").value("예매를 확정하지 못한 결제입니다. 좌석을 다시 골라 주세요."));
+
+		verify(toss, times(1)).confirm(anyString(), anyString(), anyInt());
+		verify(toss, times(1)).cancel(anyString(), anyString());
 	}
 
 	@Test
@@ -407,10 +526,36 @@ class PaymentConfirmApiTest {
 	}
 
 	private void assertNothingConfirmed() {
+		verify(toss, never()).cancel(anyString(), anyString());
 		assertThat(paymentStatus("req-1")).isEqualTo("READY");
 		assertThat(holdStatus("req-1")).isEqualTo("HOLDING");
 		assertThat(redis.opsForValue().get(seatKey(1))).isEqualTo("HELD:req-1");
 		assertThat(reservationCount()).isZero();
+	}
+
+	// 회원 1의 결제가 취소됐고 예매가 없다. 회원 2의 선점과 결제는 그대로다.
+	private void assertCanceled(String failReason) {
+		Map<String, Object> payment = jdbc
+			.queryForMap("SELECT status, payment_key, fail_reason FROM payment WHERE order_id = ?", orderId);
+		assertThat(payment.get("status")).isEqualTo("CANCELED");
+		assertThat(payment.get("payment_key")).isEqualTo("pk-1");
+		assertThat(payment.get("fail_reason")).isEqualTo(failReason);
+		assertThat(reservationCount("req-1")).isZero();
+		assertThat(paymentStatus("req-2")).isEqualTo("READY");
+		assertThat(redis.opsForValue().get(seatKey(3))).isEqualTo("HELD:req-2");
+	}
+
+	private void assertReservedDeleted() {
+		assertThat(redis.hasKey(seatKey(1))).isFalse();
+		assertThat(redis.hasKey(seatKey(21))).isFalse();
+	}
+
+	// 회원 2의 CONFIRMED 예매를 이 좌석에 넣는다.
+	private void insertReservationOfOther(long seatId) {
+		assertThat(jdbc.update("INSERT INTO reservation (member_id, schedule_seat_id, hold_group_id, payment_id, status,"
+				+ " confirmed_at) SELECT g.member_id, ss.id, g.id, p.id, 'CONFIRMED', NOW(6) FROM hold_group g"
+				+ " JOIN payment p ON p.hold_group_id = g.id JOIN schedule_seat ss ON ss.schedule_id = g.schedule_id"
+				+ " WHERE g.request_id = 'req-2' AND ss.seat_id = ?", seatId)).isEqualTo(1);
 	}
 
 	private static TossPayment tossPayment(String paymentKey, String orderId, String status, int amount) {
@@ -472,6 +617,11 @@ class PaymentConfirmApiTest {
 		return jdbc.queryForObject(
 				"SELECT p.status FROM payment p JOIN hold_group g ON g.id = p.hold_group_id WHERE g.request_id = ?",
 				String.class, requestId);
+	}
+
+	private long reservationCount(String requestId) {
+		return jdbc.queryForObject("SELECT COUNT(*) FROM reservation r JOIN hold_group g ON g.id = r.hold_group_id"
+				+ " WHERE g.request_id = ?", Long.class, requestId);
 	}
 
 	private long reservationCount() {

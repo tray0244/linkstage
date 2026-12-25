@@ -1,6 +1,5 @@
 package com.linkstage.payment.entity;
 
-// 환불한 결제의 상태(CANCELED)는 결제 승인의 실패 처리를 만들 때 더한다.
 public enum PaymentStatus {
 
 	READY,
@@ -9,6 +8,9 @@ public enum PaymentStatus {
 	CLOSED,
 
 	// 토스 승인과 예매 확정이 끝남
-	APPROVED
+	APPROVED,
+
+	// 토스 승인 뒤에 예매를 확정하지 못해 우리가 취소함. 이유는 fail_reason에 적는다 (PaymentCancelReason).
+	CANCELED
 
 }

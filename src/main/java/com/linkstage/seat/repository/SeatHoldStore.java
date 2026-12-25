@@ -28,6 +28,9 @@ public class SeatHoldStore {
 	private static final RedisScript<String> CONFIRM = RedisScript.of(new ClassPathResource("lua/seat/confirm.lua"),
 			String.class);
 
+	private static final RedisScript<Long> UNCONFIRM = RedisScript.of(new ClassPathResource("lua/seat/unconfirm.lua"),
+			Long.class);
+
 	private final StringRedisTemplate redis;
 
 	// 좌석을 전부 잡거나 하나도 잡지 않는다. 같은 requestId로 다시 부르면 첫 결과를 돌려준다.
@@ -57,6 +60,12 @@ public class SeatHoldStore {
 	public boolean confirm(long scheduleId, List<Long> seatIds, String requestId) {
 		String result = redis.execute(CONFIRM, seatKeys(scheduleId, seatIds), requestId);
 		return "OK".equals(result);
+	}
+
+	// requestId로 확정한 좌석만 지운다. 지운 좌석 수를 돌려준다. 결제 승인을 되돌릴 때만 쓴다.
+	public int unconfirm(long scheduleId, List<Long> seatIds, String requestId) {
+		Long deleted = redis.execute(UNCONFIRM, seatKeys(scheduleId, seatIds), requestId);
+		return deleted == null ? 0 : deleted.intValue();
 	}
 
 	// 좌석별 Redis 상태를 한 번에 읽는다 (MGET 1번). 키가 없는 좌석은 결과에 넣지 않는다.

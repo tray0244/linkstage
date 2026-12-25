@@ -1,6 +1,7 @@
 package com.linkstage.payment.client;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.header;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.jsonPath;
@@ -203,6 +204,42 @@ class TossPaymentClientTest {
 	}
 
 	@Test
+	void 취소_요청에_Basic_인증과_paymentKey_멱등키와_이유를_넣고_금액은_넣지_않는다() {
+		String expectedAuth = "Basic "
+				+ Base64.getEncoder().encodeToString((SECRET_KEY + ":").getBytes(StandardCharsets.UTF_8));
+		server.expect(requestTo(BASE_URL + "/v1/payments/pk-1/cancel"))
+			.andExpect(method(HttpMethod.POST))
+			.andExpect(header("Authorization", expectedAuth))
+			.andExpect(header("Idempotency-Key", "pk-1"))
+			.andExpect(jsonPath("$.cancelReason").value("좌석 만료로 자동 취소"))
+			.andExpect(jsonPath("$.cancelAmount").doesNotExist())
+			.andRespond(withSuccess("""
+					{"paymentKey":"pk-1","orderId":"order-1","status":"CANCELED","totalAmount":110000}""",
+					MediaType.APPLICATION_JSON));
+
+		client.cancel("pk-1", "좌석 만료로 자동 취소");
+
+		server.verify();
+	}
+
+	@Test
+	void 이미_취소된_결제라고_하면_취소_성공으로_본다() {
+		respondCancelError(HttpStatus.BAD_REQUEST, "ALREADY_CANCELED_PAYMENT", "이미 취소된 결제 입니다.");
+
+		assertThatCode(() -> client.cancel("pk-1", "좌석 만료로 자동 취소")).doesNotThrowAnyException();
+
+		server.verify();
+	}
+
+	@Test
+	void 취소가_실패하면_토스_코드를_가진_예외다() {
+		respondCancelError(HttpStatus.FORBIDDEN, "NOT_CANCELABLE_PAYMENT", "취소 할 수 없는 결제 입니다.");
+
+		assertThatThrownBy(() -> client.cancel("pk-1", "좌석 만료로 자동 취소")).isInstanceOfSatisfying(
+				TossPaymentException.class, e -> assertThat(e.getCode()).isEqualTo("NOT_CANCELABLE_PAYMENT"));
+	}
+
+	@Test
 	void 응답을_못_받으면_UNKNOWN_RESULT다() {
 		server.expect(requestTo(BASE_URL + "/v1/payments/confirm"))
 			.andRespond(withException(new SocketTimeoutException("read timed out")));
@@ -245,6 +282,12 @@ class TossPaymentClientTest {
 					e -> assertThat(e.getType()).isEqualTo(TossErrorType.SERVER_ERROR));
 		// 기대한 요청이 없으므로, 요청이 하나라도 갔다면 verify가 실패한다.
 		noCallServer.verify();
+	}
+
+	private void respondCancelError(HttpStatus status, String code, String message) {
+		server.expect(requestTo(BASE_URL + "/v1/payments/pk-1/cancel"))
+			.andRespond(withStatus(status).contentType(MediaType.APPLICATION_JSON)
+				.body("{\"code\":\"" + code + "\",\"message\":\"" + message + "\"}"));
 	}
 
 	private void respondError(HttpStatus status, String code, String message) {

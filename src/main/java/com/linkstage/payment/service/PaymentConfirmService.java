@@ -5,8 +5,8 @@ import java.time.ZoneId;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
-import java.util.function.Supplier;
 
 import org.springframework.stereotype.Service;
 
@@ -19,6 +19,7 @@ import com.linkstage.payment.client.TossPaymentException;
 import com.linkstage.payment.dto.ConfirmPaymentRequest;
 import com.linkstage.payment.dto.ConfirmPaymentResponse;
 import com.linkstage.payment.entity.Payment;
+import com.linkstage.payment.entity.PaymentCancelReason;
 import com.linkstage.payment.entity.PaymentStatus;
 import com.linkstage.payment.repository.PaymentRepository;
 import com.linkstage.reservation.entity.Reservation;
@@ -33,6 +34,7 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 
 // 결제 승인. 순서는 검증 → 토스 승인 → confirm.lua → DB 확정이다 (결정 "결제 승인 순서: 승인 먼저").
+// 토스 승인 뒤에 실패하면 PaymentCompensator가 되돌린다.
 // 이 클래스에는 트랜잭션을 걸지 않는다. 토스를 기다리는 동안 DB 연결을 잡지 않게 하려는 것이다. DB 확정은 PaymentConfirmRecorder가 한다.
 @Slf4j
 @Service
@@ -52,6 +54,8 @@ public class PaymentConfirmService {
 
 	private final PaymentConfirmRecorder paymentConfirmRecorder;
 
+	private final PaymentCompensator paymentCompensator;
+
 	private final ReservationRepository reservationRepository;
 
 	private final ScheduleSeatRepository scheduleSeatRepository;
@@ -67,6 +71,10 @@ public class PaymentConfirmService {
 			HoldLocker.throwIfNotHolding(seatHoldService.statusOf(payment.getHoldGroupId()));
 			throw new BusinessException(ErrorCode.HOLD_EXPIRED);
 		}
+		// 토스는 같은 paymentKey에 첫 응답(승인됨)을 다시 준다. 취소한 결제로 예매가 생기지 않게 토스를 부르기 전에 막는다.
+		if (payment.getStatus() == PaymentStatus.CANCELED) {
+			throw new BusinessException(ErrorCode.HOLD_EXPIRED, ErrorMessage.PAYMENT_ALREADY_CANCELED);
+		}
 		if (payment.getAmount() != request.amount()) {
 			throw new BusinessException(ErrorCode.INVALID_REQUEST, ErrorMessage.PAYMENT_AMOUNT_MISMATCH);
 		}
@@ -77,30 +85,41 @@ public class PaymentConfirmService {
 		catch (BusinessException e) {
 			// 같은 승인이 먼저 확정을 끝냈으면 선점이 CONFIRMED라 ALREADY_PAID가 온다. 처음과 같은 응답을 준다.
 			if (e.getErrorCode() == ErrorCode.ALREADY_PAID) {
-				return approvedResponse(payment.getOrderId(), () -> e);
+				return approvedResponse(payment.getOrderId(), e);
 			}
 			throw e;
 		}
 
 		TossPayment toss = approveAtToss(payment, request.paymentKey());
 
-		if (!seatHoldService.confirmSeats(hold)) {
-			throw unfinished("confirm.lua 실패", payment, request.paymentKey(), null);
+		Optional<PaymentCancelReason> failure = confirmReservation(payment, hold, request.paymentKey(), toss);
+		if (failure.isPresent()) {
+			// 그냥 돌아오면 같은 승인이 먼저 예매를 확정한 것이다. 아래에서 처음과 같은 응답을 준다.
+			paymentCompensator.compensate(payment, hold, request.paymentKey(), failure.get());
 		}
-		boolean confirmed;
+		return toResponse(payment);
+	}
+
+	// 좌석(confirm.lua)과 예매(DB)를 확정한다. 확정하지 못했으면 결제를 취소할 이유를 준다.
+	// 응답 만들기는 여기에 넣지 않는다. 확정이 커밋된 뒤라, 그때 실패해도 되돌리면 안 된다.
+	private Optional<PaymentCancelReason> confirmReservation(Payment payment, HoldGroup hold, String paymentKey,
+			TossPayment toss) {
 		try {
-			confirmed = paymentConfirmRecorder.confirm(payment, hold, request.paymentKey(), approvedAt(toss));
+			if (!seatHoldService.confirmSeats(hold)) {
+				log.warn("토스 승인 사이에 선점이 끝남: orderId={}, paymentKey={}", payment.getOrderId(), paymentKey);
+				return Optional.of(PaymentCancelReason.HOLD_EXPIRED);
+			}
+			if (!paymentConfirmRecorder.confirm(payment, hold, paymentKey, approvedAt(toss))) {
+				// 선점이 HOLDING이 아니다. 같은 승인이 먼저 확정했거나, 그 사이에 좌석 풀기나 결제 준비가 선점을 끝냈다.
+				log.warn("DB 확정 실패, 선점이 HOLDING이 아님: orderId={}, paymentKey={}", payment.getOrderId(), paymentKey);
+				return Optional.of(PaymentCancelReason.CONFIRM_FAILED);
+			}
+			return Optional.empty();
 		}
 		catch (RuntimeException e) {
-			throw unfinished("DB 확정 실패", payment, request.paymentKey(), e);
+			log.error("예매 확정 실패: orderId={}, paymentKey={}", payment.getOrderId(), paymentKey, e);
+			return Optional.of(PaymentCancelReason.CONFIRM_FAILED);
 		}
-		// 응답 만들기는 확정이 커밋된 뒤라 위의 catch 밖에 둔다. 여기서 실패해도 확정을 되돌리면 안 된다.
-		if (confirmed) {
-			return toResponse(payment);
-		}
-		// 선점이 HOLDING이 아니었다. 같은 승인이 먼저 확정했으면 그 결과를 준다.
-		return approvedResponse(payment.getOrderId(),
-				() -> unfinished("DB 확정 실패 (선점이 HOLDING이 아님)", payment, request.paymentKey(), null));
 	}
 
 	private Payment findMine(Long memberId, String orderId) {
@@ -170,19 +189,12 @@ public class PaymentConfirmService {
 		}
 	}
 
-	// 아직 되돌리기를 만들지 않은 실패다. 돈이 나갔을 수 있어 로그에 남기고 500을 준다.
-	// "결제 승인: 실패했을 때 되돌리기"에서 토스 취소로 바꾼다.
-	private BusinessException unfinished(String what, Payment payment, String paymentKey, Throwable cause) {
-		log.error("결제 승인 {}: 보상 필요. orderId={}, paymentKey={}", what, payment.getOrderId(), paymentKey, cause);
-		return new BusinessException(ErrorCode.PAYMENT_FAILED);
-	}
-
-	// 결제를 다시 읽어 승인됐으면 그 응답을, 아니면 otherwise의 예외를 던진다.
-	private ConfirmPaymentResponse approvedResponse(String orderId, Supplier<BusinessException> otherwise) {
+	// 결제를 다시 읽어 승인됐으면 그 응답을 주고, 아니면 otherwise를 던진다.
+	private ConfirmPaymentResponse approvedResponse(String orderId, BusinessException otherwise) {
 		return paymentRepository.findByOrderId(orderId)
 			.filter(p -> p.getStatus() == PaymentStatus.APPROVED)
 			.map(this::toResponse)
-			.orElseThrow(otherwise);
+			.orElseThrow(() -> otherwise);
 	}
 
 	// 토스가 준 승인 시각을 서버 시간대로 바꾼다. 다른 시각 칸도 서버 시간대로 저장한다.
