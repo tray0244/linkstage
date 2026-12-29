@@ -56,9 +56,15 @@ public class QueueService {
 		if (queueStore.isAdmitted(scheduleId, memberId, System.currentTimeMillis())) {
 			return QueueResponse.admitted();
 		}
-		return queueStore.position(scheduleId, memberId)
-			.map(QueueResponse::waiting)
-			.orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, ErrorMessage.NOT_IN_QUEUE));
+		Optional<Long> position = queueStore.position(scheduleId, memberId);
+		if (position.isPresent()) {
+			return QueueResponse.waiting(position.get());
+		}
+		// 명단을 본 뒤 줄을 보기 전에 배출이 끼면 그 사이에 입장한 것이다. 명단을 한 번 더 본다.
+		if (queueStore.isAdmitted(scheduleId, memberId, System.currentTimeMillis())) {
+			return QueueResponse.admitted();
+		}
+		throw new BusinessException(ErrorCode.NOT_FOUND, ErrorMessage.NOT_IN_QUEUE);
 	}
 
 	// 예매 페이지에서 나간 회원이나 예매를 끝낸 회원을 입장 명단에서 뺀다. 빈자리는 다음 배출이 채운다.
