@@ -22,6 +22,7 @@ import com.linkstage.payment.entity.Payment;
 import com.linkstage.payment.entity.PaymentCancelReason;
 import com.linkstage.payment.entity.PaymentStatus;
 import com.linkstage.payment.repository.PaymentRepository;
+import com.linkstage.queue.service.QueueService;
 import com.linkstage.reservation.entity.Reservation;
 import com.linkstage.reservation.repository.ReservationRepository;
 import com.linkstage.seat.entity.HoldGroup;
@@ -55,6 +56,8 @@ public class PaymentConfirmService {
 	private final PaymentConfirmRecorder paymentConfirmRecorder;
 
 	private final PaymentCompensator paymentCompensator;
+
+	private final QueueService queueService;
 
 	private final ReservationRepository reservationRepository;
 
@@ -97,7 +100,22 @@ public class PaymentConfirmService {
 			// 그냥 돌아오면 같은 승인이 먼저 예매를 확정한 것이다. 아래에서 처음과 같은 응답을 준다.
 			paymentCompensator.compensate(payment, hold, request.paymentKey(), failure.get());
 		}
+		else {
+			leaveAdmission(memberId, hold.getScheduleId());
+		}
 		return toResponse(payment);
+	}
+
+	// 예매를 끝낸 회원의 자리를 바로 비운다. 이 요청이 예매를 처음 확정했을 때만 부른다.
+	// 이미 승인된 결제로 다시 불렀을 때도 빼면, 다시 줄을 서서 입장한 회원이 성공 페이지를 새로고침하다가 자리를 잃는다.
+	// 실패해도 예매는 이미 확정됐으므로 로그만 남긴다. 입장 유지 시간이 지나면 빠진다.
+	private void leaveAdmission(Long memberId, Long scheduleId) {
+		try {
+			queueService.leave(memberId, scheduleId);
+		}
+		catch (RuntimeException e) {
+			log.warn("입장 명단에서 빼기 실패: 회차 {}, 회원 {}", scheduleId, memberId, e);
+		}
 	}
 
 	// 좌석(confirm.lua)과 예매(DB)를 확정한다. 확정하지 못했으면 결제를 취소할 이유를 준다.

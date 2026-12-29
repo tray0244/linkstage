@@ -1,6 +1,7 @@
 package com.linkstage.queue.controller;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -20,6 +21,7 @@ import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.context.WebApplicationContext;
 
 import com.linkstage.TestcontainersConfiguration;
+import com.linkstage.queue.repository.AdmissionTestHelper;
 
 // 시드의 1번 회차로 확인한다. 대기열 스위치는 기본값(켜짐)이다.
 @Import(TestcontainersConfiguration.class)
@@ -150,6 +152,47 @@ class QueueApiTest {
 		join(1);
 
 		me(2).andExpect(status().isNotFound()).andExpect(jsonPath("$.code").value("NOT_FOUND"));
+	}
+
+	@Test
+	void 예매_페이지에서_나가면_입장_명단에서_빠지고_다른_회원은_그대로다() throws Exception {
+		AdmissionTestHelper.admit(redis, SCHEDULE_ID, 1, 2);
+		me(1).andExpect(jsonPath("$.status").value("ADMITTED"));
+
+		leave(1, SCHEDULE_ID).andExpect(status().isNoContent());
+
+		me(1).andExpect(status().isNotFound());
+		me(2).andExpect(jsonPath("$.status").value("ADMITTED"));
+	}
+
+	@Test
+	void 대기줄에서_기다리는_회원이_나가기를_불러도_순번은_그대로다() throws Exception {
+		join(1).andExpect(jsonPath("$.position").value(1));
+		join(2).andExpect(jsonPath("$.position").value(2));
+
+		leave(1, SCHEDULE_ID).andExpect(status().isNoContent());
+
+		me(1).andExpect(jsonPath("$.status").value("WAITING")).andExpect(jsonPath("$.position").value(1));
+		me(2).andExpect(jsonPath("$.position").value(2));
+	}
+
+	@Test
+	void 입장하지_않은_회원이나_없는_회차로_나가기를_불러도_204다() throws Exception {
+		AdmissionTestHelper.admit(redis, SCHEDULE_ID, 2);
+
+		leave(1, SCHEDULE_ID).andExpect(status().isNoContent());
+		leave(1, 999_999L).andExpect(status().isNoContent());
+
+		me(2).andExpect(jsonPath("$.status").value("ADMITTED"));
+	}
+
+	@Test
+	void 회원_번호_없이_나가기를_부르면_401이다() throws Exception {
+		mvc.perform(delete("/api/schedules/{id}/admission/me", SCHEDULE_ID)).andExpect(status().isUnauthorized());
+	}
+
+	private ResultActions leave(long memberId, long scheduleId) throws Exception {
+		return mvc.perform(delete("/api/schedules/{id}/admission/me", scheduleId).header("X-Member-Id", memberId));
 	}
 
 	private ResultActions join(long memberId) throws Exception {

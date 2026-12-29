@@ -94,8 +94,6 @@ class PaymentReconcileFaultTest {
 	@BeforeEach
 	void setUp() {
 		TOSS.clear();
-		AdmissionTestHelper.admit(redis, 1L, 1, 2);
-		AdmissionTestHelper.admit(redis, 2L, 1, 2);
 		// paymentConfirmRecorder는 트랜잭션 프록시다. 안쪽 spy에 설정해야 confirm이 불릴 때 끼어든다.
 		PaymentConfirmRecorder spy = AopTestUtils.getUltimateTargetObject(paymentConfirmRecorder);
 		doAnswer(invocation -> {
@@ -167,6 +165,8 @@ class PaymentReconcileFaultTest {
 		long memberId = i % 2 + 1;
 		long scheduleId = i / SEATS_PER_SCHEDULE + 1;
 		long seatId = i % SEATS_PER_SCHEDULE + 1;
+		// 예매가 끝나면 입장 명단에서 빠지므로, 좌석을 잡기 전에 매번 입장시킨다.
+		AdmissionTestHelper.admit(redis, scheduleId, memberId);
 		seatHoldService.hold(memberId, scheduleId, new HoldRequest("req-" + i, List.of(seatId)));
 		PreparePaymentResponse prepared = paymentService.prepare(memberId, new PreparePaymentRequest("req-" + i));
 		String orderId = prepared.orderId();

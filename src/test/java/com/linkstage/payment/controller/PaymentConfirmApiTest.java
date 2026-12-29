@@ -1,6 +1,7 @@
 package com.linkstage.payment.controller;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
@@ -56,6 +57,8 @@ import com.linkstage.queue.repository.AdmissionTestHelper;
 class PaymentConfirmApiTest {
 
 	static final long SCHEDULE_ID = 1L;
+
+	static final String ACTIVE_KEY = "queue_active:{" + SCHEDULE_ID + "}";
 
 	static final int AMOUNT = 110000 + 88000;
 
@@ -176,6 +179,64 @@ class PaymentConfirmApiTest {
 		assertThat(second).isEqualTo(first);
 		verify(toss, times(1)).confirm(anyString(), anyString(), anyInt());
 		assertThat(reservationCount()).isEqualTo(2);
+	}
+
+	@Test
+	void 예매가_처음_확정되면_입장_명단에서_빠지고_다른_회원은_남는다() throws Exception {
+		assertThat(isAdmitted(1)).isTrue();
+
+		confirm(1, "pk-1", orderId, AMOUNT).andExpect(status().isOk());
+
+		assertThat(isAdmitted(1)).isFalse();
+		assertThat(isAdmitted(2)).isTrue();
+	}
+
+	@Test
+	void 이미_승인된_결제를_다시_승인해도_다시_입장한_회원은_명단에_남는다() throws Exception {
+		confirm(1, "pk-1", orderId, AMOUNT).andExpect(status().isOk());
+		assertThat(isAdmitted(1)).isFalse();
+		// 표를 더 사려고 다시 줄을 서서 입장했다.
+		AdmissionTestHelper.admit(redis, SCHEDULE_ID, 1);
+
+		confirm(1, "pk-1", orderId, AMOUNT).andExpect(status().isOk());
+
+		assertThat(isAdmitted(1)).isTrue();
+	}
+
+	@Test
+	void 예매를_확정하지_못해_환불된_회원은_입장_명단에_남는다() throws Exception {
+		insertReservationOfOther(1);
+
+		confirm(1, "pk-1", orderId, AMOUNT).andExpect(status().isConflict());
+
+		assertCanceled("CONFIRM_FAILED");
+		assertThat(isAdmitted(1)).isTrue();
+	}
+
+	// 입장 명단 키에 ZSET이 아닌 값을 넣어 Redis가 오류를 내게 한다.
+	@Test
+	void 입장_명단에서_빼지_못해도_예매는_확정되고_200이다() throws Exception {
+		redis.delete(ACTIVE_KEY);
+		redis.opsForValue().set(ACTIVE_KEY, "not-a-zset");
+		assertThatThrownBy(() -> redis.opsForZSet().remove(ACTIVE_KEY, "1")).isInstanceOf(RuntimeException.class);
+
+		confirm(1, "pk-1", orderId, AMOUNT).andExpect(status().isOk()).andExpect(jsonPath("$.orderId").value(orderId));
+
+		assertThat(paymentStatus("req-1")).isEqualTo("APPROVED");
+		assertThat(reservationCount("req-1")).isEqualTo(2);
+		verify(toss, never()).cancel(anyString(), anyString());
+	}
+
+	@Test
+	void 좌석을_잡고_예매_페이지에서_나가도_결제할_수_있다() throws Exception {
+		mvc.perform(delete("/api/schedules/{id}/admission/me", SCHEDULE_ID).header("X-Member-Id", 1))
+			.andExpect(status().isNoContent());
+		assertThat(isAdmitted(1)).isFalse();
+		assertThat(redis.opsForValue().get(seatKey(1))).isEqualTo("HELD:req-1");
+
+		confirm(1, "pk-1", orderId, AMOUNT).andExpect(status().isOk());
+
+		assertThat(reservationCount("req-1")).isEqualTo(2);
 	}
 
 	@Test
@@ -591,6 +652,10 @@ class PaymentConfirmApiTest {
 			.contentType(MediaType.APPLICATION_JSON)
 			.content("{\"paymentKey\": \"" + paymentKey + "\", \"orderId\": \"" + orderId + "\", \"amount\": " + amount
 					+ "}"));
+	}
+
+	private boolean isAdmitted(long memberId) {
+		return redis.opsForZSet().score(ACTIVE_KEY, String.valueOf(memberId)) != null;
 	}
 
 	private String seatKey(long seatId) {

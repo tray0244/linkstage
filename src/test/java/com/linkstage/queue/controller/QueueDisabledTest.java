@@ -1,6 +1,7 @@
 package com.linkstage.queue.controller;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -19,6 +20,7 @@ import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.context.WebApplicationContext;
 
 import com.linkstage.TestcontainersConfiguration;
+import com.linkstage.queue.repository.AdmissionTestHelper;
 
 // 대기열 스위치를 끈 앱. 설정이 다르므로 Spring이 앱을 한 번 더 띄운다.
 @Import(TestcontainersConfiguration.class)
@@ -47,6 +49,7 @@ class QueueDisabledTest {
 	// 회차 상태를 바꾼 테스트가 있으므로 되돌린다.
 	@AfterEach
 	void cleanUp() {
+		redis.delete("queue_active:{" + SCHEDULE_ID + "}");
 		jdbc.update("UPDATE schedule SET status = 'ON_SALE' WHERE id = ?", SCHEDULE_ID);
 	}
 
@@ -66,6 +69,16 @@ class QueueDisabledTest {
 		mvc.perform(get("/api/schedules/{id}/queue/me", SCHEDULE_ID).header("X-Member-Id", 1))
 			.andExpect(status().isNotFound())
 			.andExpect(jsonPath("$.code").value("NOT_FOUND"));
+	}
+
+	@Test
+	void 꺼지면_나가기는_204이고_Redis를_바꾸지_않는다() throws Exception {
+		AdmissionTestHelper.admit(redis, SCHEDULE_ID, 1);
+
+		mvc.perform(delete("/api/schedules/{id}/admission/me", SCHEDULE_ID).header("X-Member-Id", 1))
+			.andExpect(status().isNoContent());
+
+		assertThat(redis.opsForZSet().score("queue_active:{" + SCHEDULE_ID + "}", "1")).isNotNull();
 	}
 
 	@Test

@@ -1,8 +1,11 @@
 package com.linkstage.queue.controller;
 
+import org.springframework.http.HttpStatus;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
 import com.linkstage.common.auth.LoginMember;
@@ -13,7 +16,7 @@ import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
 
-@Tag(name = "대기열", description = "회차별 대기열에 줄 서고 내 순번을 확인한다. X-Member-Id 헤더가 필요하다")
+@Tag(name = "대기열", description = "회차별 대기열에 줄 서고, 내 순번을 확인하고, 예매 페이지에서 나간다. X-Member-Id 헤더가 필요하다")
 @RestController
 @RequiredArgsConstructor
 public class QueueController {
@@ -30,6 +33,13 @@ public class QueueController {
 	@GetMapping("/api/schedules/{scheduleId}/queue/me")
 	public QueueResponse myPosition(@PathVariable Long scheduleId, @LoginMember Long memberId) {
 		return queueService.myPosition(memberId, scheduleId);
+	}
+
+	@Operation(summary = "예매 페이지 나가기", description = "예매 페이지에 들어온 회원을 입장 명단에서 뺀다. 빈자리에는 대기줄 맨 앞사람이 들어온다. 잡아 둔 좌석은 풀지 않는다. 대기줄에서 기다리는 회원이 부르면 순번은 그대로다. 입장하지 않았어도 204, 회원 번호가 없으면 401 UNAUTHORIZED.")
+	@DeleteMapping("/api/schedules/{scheduleId}/admission/me")
+	@ResponseStatus(HttpStatus.NO_CONTENT)
+	public void leave(@PathVariable Long scheduleId, @LoginMember Long memberId) {
+		queueService.leave(memberId, scheduleId);
 	}
 
 }

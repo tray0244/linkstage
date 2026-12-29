@@ -70,6 +70,11 @@ public class QueueStore {
 		return expireAt != null && expireAt > nowMillis;
 	}
 
+	// 입장 명단에서 뺀다. 대기열은 건드리지 않으므로 기다리는 회원의 순번은 그대로다.
+	public void leaveAdmission(long scheduleId, long memberId) {
+		redis.opsForZSet().remove(activeKey(scheduleId), String.valueOf(memberId));
+	}
+
 	// 입장 유지 시간을 늘린다. ZADD XX GT CH로 한 번에 한다.
 	// XX: 명단에 이미 있는 회원만 고친다 (명단에 없는 회원을 새로 넣지 않는다)
 	// GT: 새 만료 시각이 더 클 때만 고친다 (남은 시간을 줄이지 않는다)

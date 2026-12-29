@@ -61,4 +61,13 @@ public class QueueService {
 			.orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, ErrorMessage.NOT_IN_QUEUE));
 	}
 
+	// 예매 페이지에서 나간 회원이나 예매를 끝낸 회원을 입장 명단에서 뺀다. 빈자리는 다음 배출이 채운다.
+	// 잡아 둔 좌석은 풀지 않는다. 결제는 입장 명단을 보지 않으므로 계속할 수 있다.
+	public void leave(Long memberId, Long scheduleId) {
+		if (!queueProperties.enabled()) {
+			return;
+		}
+		queueStore.leaveAdmission(scheduleId, memberId);
+	}
+
 }

@@ -19,17 +19,24 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 
 import com.linkstage.TestcontainersConfiguration;
+import com.linkstage.common.config.QueueProperties;
 import com.linkstage.common.config.SchedulingConfig;
 import com.linkstage.queue.repository.QueueStore;
 
 // 시드의 1·2번 회차(둘 다 판매 중)로 확인한다. 테스트에서는 스케줄러가 스스로 돌지 않으므로 admitAll()을 직접 부른다.
-// 정원 100, 하드캡 20 (application.yml).
+// 정원 100이고 하드캡은 정원과 같다 (application.yml).
 @Import(TestcontainersConfiguration.class)
 @SpringBootTest
 class QueueAdmitSchedulerTest {
 
 	@Autowired
 	QueueAdmitScheduler scheduler;
+
+	@Autowired
+	QueueService queueService;
+
+	@Autowired
+	QueueProperties queueProperties;
 
 	@Autowired
 	StringRedisTemplate redis;
@@ -59,13 +66,34 @@ class QueueAdmitSchedulerTest {
 	}
 
 	@Test
-	void 판매_중인_회차의_줄을_하드캡만큼_배출한다() {
-		lineUp(1L, 30);
+	void 명단이_비어_있고_줄이_정원보다_길면_배출_한_번에_정원만큼_입장한다() {
+		int capacity = queueProperties.capacity();
+		lineUp(1L, capacity + 30);
+		assertThat(activeSize(1L)).isZero();
 
 		scheduler.admitAll();
 
-		assertThat(activeSize(1L)).isEqualTo(20);
-		assertThat(queueSize(1L)).isEqualTo(10);
+		assertThat(activeSize(1L)).isEqualTo(capacity);
+		assertThat(queueSize(1L)).isEqualTo(30);
+	}
+
+	@Test
+	void 예매_페이지에서_두_명이_나가면_다음_배출에서_줄_맨_앞의_두_명이_들어온다() {
+		int capacity = queueProperties.capacity();
+		lineUp(1L, capacity + 3);
+		scheduler.admitAll();
+		scheduler.admitAll();
+		// 자리가 없으면 더 들어오지 않는다.
+		assertThat(activeSize(1L)).isEqualTo(capacity);
+
+		queueService.leave(1L, 1L);
+		queueService.leave(2L, 1L);
+		scheduler.admitAll();
+
+		assertThat(activeSize(1L)).isEqualTo(capacity);
+		assertThat(queueStore.isAdmitted(1L, capacity + 1, System.currentTimeMillis())).isTrue();
+		assertThat(queueStore.isAdmitted(1L, capacity + 2, System.currentTimeMillis())).isTrue();
+		assertThat(queueStore.position(1L, capacity + 3)).contains(1L);
 	}
 
 	@Test
@@ -89,7 +117,7 @@ class QueueAdmitSchedulerTest {
 		scheduler.admitAll();
 
 		assertThat(activeSize(1L)).isZero();
-		assertThat(activeSize(2L)).isEqualTo(20);
+		assertThat(activeSize(2L)).isEqualTo(30);
 	}
 
 	private void lineUp(long scheduleId, int n) {

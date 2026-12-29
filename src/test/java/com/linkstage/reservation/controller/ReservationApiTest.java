@@ -70,9 +70,6 @@ class ReservationApiTest {
 	@BeforeEach
 	void setUp() {
 		mvc = MockMvcBuilders.webAppContextSetup(context).build();
-		for (long scheduleId : SCHEDULE_IDS) {
-			AdmissionTestHelper.admit(redis, scheduleId, 1, 2);
-		}
 		assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM reservation", Long.class)).isZero();
 	}
 
@@ -252,6 +249,8 @@ class ReservationApiTest {
 	}
 
 	private String holdAndPrepare(long memberId, long scheduleId, String requestId, String seatIds) throws Exception {
+		// 예매가 끝나면 입장 명단에서 빠지므로, 좌석을 잡기 전에 매번 입장시킨다.
+		AdmissionTestHelper.admit(redis, scheduleId, memberId);
 		mvc.perform(post("/api/schedules/{id}/holds", scheduleId).header("X-Member-Id", memberId)
 			.contentType(MediaType.APPLICATION_JSON)
 			.content("{\"requestId\": \"" + requestId + "\", \"seatIds\": " + seatIds + "}"))
