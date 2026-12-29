@@ -86,7 +86,7 @@ class PaymentConfirmApiTest {
 		orderId = prepare(1, "req-1");
 		prepare(2, "req-2");
 		given(toss.confirm(anyString(), anyString(), anyInt()))
-			.willAnswer(inv -> new TossPayment(inv.getArgument(0), inv.getArgument(1), "DONE", inv.getArgument(2),
+			.willAnswer(inv -> new TossPayment(inv.getArgument(0), inv.getArgument(1), "DONE", inv.getArgument(2), inv.getArgument(2),
 					TOSS_APPROVED_AT));
 
 		assertThat(paymentStatus("req-1")).isEqualTo("READY");
@@ -245,7 +245,8 @@ class PaymentConfirmApiTest {
 
 		confirm(1, "pk-1", orderId, AMOUNT).andExpect(status().isAccepted())
 			.andExpect(jsonPath("$.code").value("PAYMENT_PENDING"))
-			.andExpect(jsonPath("$.message").value("결제 결과를 확인하고 있습니다. 잠시 뒤 예매 목록에서 확인해 주세요."));
+			.andExpect(jsonPath("$.message")
+				.value("결제 결과를 확인하고 있습니다. 잠시 뒤 예매 목록에서 확인해 주세요. 예매가 없으면 결제 금액은 자동으로 환불됩니다."));
 
 		verify(toss).confirm("pk-1", orderId, AMOUNT);
 		assertThat(paymentStatus("req-1")).isEqualTo("READY");
@@ -267,7 +268,7 @@ class PaymentConfirmApiTest {
 
 		// 다른 카드로 결제창을 다시 열면 paymentKey가 새로 나온다. 같은 orderId로 승인된다.
 		given(toss.confirm(eq("pk-2"), anyString(), anyInt()))
-			.willReturn(new TossPayment("pk-2", orderId, "DONE", AMOUNT, TOSS_APPROVED_AT));
+			.willReturn(new TossPayment("pk-2", orderId, "DONE", AMOUNT, AMOUNT, TOSS_APPROVED_AT));
 		confirm(1, "pk-2", orderId, AMOUNT).andExpect(status().isOk());
 		assertThat(paymentStatus("req-1")).isEqualTo("APPROVED");
 	}
@@ -337,7 +338,7 @@ class PaymentConfirmApiTest {
 	@Test
 	void 승인이_성공해도_입금_전인_가상계좌면_202이고_예매를_만들지_않는다() throws Exception {
 		given(toss.confirm("pk-1", orderId, AMOUNT))
-			.willReturn(new TossPayment("pk-1", orderId, "WAITING_FOR_DEPOSIT", AMOUNT, null));
+			.willReturn(new TossPayment("pk-1", orderId, "WAITING_FOR_DEPOSIT", AMOUNT, AMOUNT, null));
 
 		confirm(1, "pk-1", orderId, AMOUNT).andExpect(status().isAccepted())
 			.andExpect(jsonPath("$.code").value("PAYMENT_PENDING"));
@@ -559,7 +560,7 @@ class PaymentConfirmApiTest {
 	}
 
 	private static TossPayment tossPayment(String paymentKey, String orderId, String status, int amount) {
-		return new TossPayment(paymentKey, orderId, status, amount, TOSS_APPROVED_AT);
+		return new TossPayment(paymentKey, orderId, status, amount, amount, TOSS_APPROVED_AT);
 	}
 
 	private void givenTossFails(TossErrorType type, String code, String message) {

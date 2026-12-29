@@ -188,10 +188,22 @@ public class SeatHoldService {
 		return seatHoldStore.confirm(group.getScheduleId(), seatIds(group), group.getRequestId());
 	}
 
-	// confirmSeats가 확정한 좌석을 Redis에서 지운다. 결제 승인을 되돌릴 때만 부른다.
-	// 선점 기록은 HOLDING으로 둔다. 다음에 결제 준비나 좌석 풀기가 오면 만료로 적는다.
+	// confirmSeats가 확정한 좌석을 Redis에서 지운다. 결제 승인을 되돌릴 때 부른다.
+	// 선점 기록은 HOLDING으로 둔다. 다음에 결제 준비, 좌석 풀기, 대사 배치 중 하나가 만료로 적는다.
 	public void unconfirmSeats(HoldGroup group) {
 		seatHoldStore.unconfirm(group.getScheduleId(), seatIds(group), group.getRequestId());
+	}
+
+	// 예매로 이어지지 않은 선점을 끝낸다. EXPIRED로 적고, 확정(RESERVED)된 좌석이 Redis에 남아 있으면 지운다. 대사 배치가 부른다.
+	// 그 사이에 결제 승인이 예매를 확정했으면(CONFIRMED) 아무것도 바꾸지 않고 false다. 이때 RESERVED를 지우면 팔린 좌석을 또 잡을 수 있다.
+	public boolean expireUnreserved(Long holdGroupId) {
+		HoldGroup group = holdGroupRepository.findWithSeatHoldsById(holdGroupId)
+			.orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, ErrorMessage.HOLD_NOT_FOUND));
+		if (!holdRecorder.markExpired(holdGroupId) && statusOf(holdGroupId) == HoldGroupStatus.CONFIRMED) {
+			return false;
+		}
+		unconfirmSeats(group);
+		return true;
 	}
 
 	// 커밋된 최신 상태를 읽는다.

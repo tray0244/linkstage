@@ -59,6 +59,15 @@ public class Payment {
 	@Column(name = "approved_at")
 	private LocalDateTime approvedAt;
 
+	// 대사 배치가 확인을 끝낸 시각과 결과. 끝나기 전에는 둘 다 null이다.
+	@Column(name = "reconciled_at")
+	private LocalDateTime reconciledAt;
+
+	@Enumerated(EnumType.STRING)
+	@JdbcTypeCode(SqlTypes.VARCHAR)
+	@Column(name = "reconcile_result", length = 30)
+	private ReconcileResult reconcileResult;
+
 	@Column(name = "created_at", insertable = false, updatable = false)
 	private LocalDateTime createdAt;
 

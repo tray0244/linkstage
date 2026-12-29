@@ -1,10 +1,13 @@
 package com.linkstage.payment.service;
 
+import java.time.LocalDateTime;
+
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.linkstage.payment.entity.Payment;
 import com.linkstage.payment.entity.PaymentCancelReason;
+import com.linkstage.payment.entity.ReconcileResult;
 import com.linkstage.payment.repository.PaymentRepository;
 import com.linkstage.seat.service.HoldLocker;
 
@@ -34,6 +37,12 @@ class PaymentRecorder {
 	@Transactional
 	public boolean markCanceled(Long paymentId, String paymentKey, PaymentCancelReason reason) {
 		return paymentRepository.cancelIfReadyOrClosed(paymentId, paymentKey, reason.name()) > 0;
+	}
+
+	// 대사가 끝난 결제에 결과를 적는다. 적힌 결제는 다음 배치부터 보지 않는다.
+	@Transactional
+	public void markReconciled(Long paymentId, ReconcileResult result) {
+		paymentRepository.markReconciled(paymentId, result, LocalDateTime.now());
 	}
 
 }

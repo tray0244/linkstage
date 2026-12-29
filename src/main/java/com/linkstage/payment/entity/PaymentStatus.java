@@ -10,7 +10,7 @@ public enum PaymentStatus {
 	// 토스 승인과 예매 확정이 끝남
 	APPROVED,
 
-	// 토스 승인 뒤에 예매를 확정하지 못해 우리가 취소함. 이유는 fail_reason에 적는다 (PaymentCancelReason).
+	// 토스 승인 뒤에 예매를 확정하지 못해 취소함. 결제 승인이나 대사 배치가 적는다. 이유는 fail_reason에 적는다 (PaymentCancelReason).
 	CANCELED
 
 }

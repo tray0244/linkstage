@@ -302,7 +302,8 @@ class PaymentConfirmConcurrencyTest {
 	}
 
 	private TossPayment tossDone() {
-		return new TossPayment("pk-1", request.orderId(), "DONE", AMOUNT, OffsetDateTime.parse("2026-12-20T10:15:30+09:00"));
+		return new TossPayment("pk-1", request.orderId(), "DONE", AMOUNT, AMOUNT,
+				OffsetDateTime.parse("2026-12-20T10:15:30+09:00"));
 	}
 
 	private String seatValue(long seatId) {

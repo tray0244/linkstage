@@ -2,6 +2,7 @@ package com.linkstage.payment.client;
 
 import java.nio.charset.StandardCharsets;
 import java.util.Base64;
+import java.util.Optional;
 
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
@@ -22,6 +23,8 @@ public class TossPaymentClient {
 
 	private static final String ALREADY_CANCELED = "ALREADY_CANCELED_PAYMENT";
 
+	private static final String NOT_FOUND = "NOT_FOUND_PAYMENT";
+
 	private final RestClient tossRestClient;
 
 	private final TossProperties tossProperties;
@@ -38,6 +41,20 @@ public class TossPaymentClient {
 	// 결제의 지금 상태를 읽는다. 승인 결과를 모를 때 쓴다.
 	public TossPayment find(String paymentKey) {
 		return send(tossRestClient.get().uri("/v1/payments/{paymentKey}", paymentKey));
+	}
+
+	// 주문 번호로 결제의 지금 상태를 읽는다. 토스에 결제가 없으면 비어 있다. 대사 배치가 쓴다.
+	// 서버가 승인 결과를 받지 못한 결제는 paymentKey가 우리 DB에 없어서 주문 번호로 찾는다.
+	public Optional<TossPayment> findByOrderId(String orderId) {
+		try {
+			return Optional.of(send(tossRestClient.get().uri("/v1/payments/orders/{orderId}", orderId)));
+		}
+		catch (TossPaymentException e) {
+			if (NOT_FOUND.equals(e.getCode())) {
+				return Optional.empty();
+			}
+			throw e;
+		}
 	}
 
 	// 결제 전액을 취소한다 (cancelAmount를 보내지 않으면 전액이다). 이미 취소된 결제면 성공으로 본다.

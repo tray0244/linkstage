@@ -11,7 +11,7 @@ import lombok.RequiredArgsConstructor;
 public enum ErrorCode {
 
 	// 결제 승인: 토스에서 결제가 아직 끝나지 않았거나, 조회해도 결과를 모르거나, 환불을 끝내지 못했다. 오류는 아니지만 응답 형식을 오류와 같게 둔다.
-	PAYMENT_PENDING(HttpStatus.ACCEPTED, "결제 결과를 확인하고 있습니다. 잠시 뒤 예매 목록에서 확인해 주세요."),
+	PAYMENT_PENDING(HttpStatus.ACCEPTED, "결제 결과를 확인하고 있습니다. 잠시 뒤 예매 목록에서 확인해 주세요. 예매가 없으면 결제 금액은 자동으로 환불됩니다."),
 	INVALID_REQUEST(HttpStatus.BAD_REQUEST, "요청 값이 잘못되었습니다."),
 	TOO_MANY_SEATS(HttpStatus.BAD_REQUEST, "한 번에 잡을 수 있는 좌석 수를 넘었습니다."),
 	UNAUTHORIZED(HttpStatus.UNAUTHORIZED, "회원 번호가 없습니다."),

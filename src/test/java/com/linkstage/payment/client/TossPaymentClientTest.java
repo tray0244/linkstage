@@ -190,7 +190,7 @@ class TossPaymentClientTest {
 		TossPayment payment = client.find("pk-1");
 
 		server.verify();
-		assertThat(payment).isEqualTo(new TossPayment("pk-1", "order-1", "IN_PROGRESS", 110000, null));
+		assertThat(payment).isEqualTo(new TossPayment("pk-1", "order-1", "IN_PROGRESS", 110000, null, null));
 	}
 
 	@Test
@@ -201,6 +201,41 @@ class TossPaymentClientTest {
 
 		assertThatThrownBy(() -> client.find("pk-1")).isInstanceOfSatisfying(TossPaymentException.class,
 				e -> assertThat(e.getCode()).isEqualTo("NOT_FOUND_PAYMENT"));
+	}
+
+	@Test
+	void 주문_번호로_조회하면_Basic_인증을_넣고_결제를_읽는다() {
+		String expectedAuth = "Basic "
+				+ Base64.getEncoder().encodeToString((SECRET_KEY + ":").getBytes(StandardCharsets.UTF_8));
+		server.expect(requestTo(BASE_URL + "/v1/payments/orders/order-1"))
+			.andExpect(method(HttpMethod.GET))
+			.andExpect(header("Authorization", expectedAuth))
+			.andRespond(withSuccess("""
+					{"paymentKey":"pk-1","orderId":"order-1","status":"PARTIAL_CANCELED","totalAmount":110000,
+					 "balanceAmount":109000,"approvedAt":null}""", MediaType.APPLICATION_JSON));
+
+		assertThat(client.findByOrderId("order-1"))
+			.contains(new TossPayment("pk-1", "order-1", "PARTIAL_CANCELED", 110000, 109000, null));
+
+		server.verify();
+	}
+
+	@Test
+	void 주문_번호로_조회했는데_토스에_결제가_없으면_비어_있다() {
+		respondOrderError(HttpStatus.NOT_FOUND, "NOT_FOUND_PAYMENT", "존재하지 않는 결제 정보 입니다.");
+
+		assertThat(client.findByOrderId("order-1")).isEmpty();
+
+		server.verify();
+	}
+
+	// 결제가 없는 것으로 보면 대사 배치가 돈이 나간 결제를 닫아 버린다.
+	@Test
+	void 주문_번호_조회가_다른_이유로_실패하면_비어_있지_않고_예외다() {
+		respondOrderError(HttpStatus.UNAUTHORIZED, "UNAUTHORIZED_KEY", "인증되지 않은 시크릿 키 혹은 클라이언트 키 입니다.");
+
+		assertThatThrownBy(() -> client.findByOrderId("order-1")).isInstanceOfSatisfying(TossPaymentException.class,
+				e -> assertThat(e.getCode()).isEqualTo("UNAUTHORIZED_KEY"));
 	}
 
 	@Test
@@ -286,6 +321,12 @@ class TossPaymentClientTest {
 
 	private void respondCancelError(HttpStatus status, String code, String message) {
 		server.expect(requestTo(BASE_URL + "/v1/payments/pk-1/cancel"))
+			.andRespond(withStatus(status).contentType(MediaType.APPLICATION_JSON)
+				.body("{\"code\":\"" + code + "\",\"message\":\"" + message + "\"}"));
+	}
+
+	private void respondOrderError(HttpStatus status, String code, String message) {
+		server.expect(requestTo(BASE_URL + "/v1/payments/orders/order-1"))
 			.andRespond(withStatus(status).contentType(MediaType.APPLICATION_JSON)
 				.body("{\"code\":\"" + code + "\",\"message\":\"" + message + "\"}"));
 	}

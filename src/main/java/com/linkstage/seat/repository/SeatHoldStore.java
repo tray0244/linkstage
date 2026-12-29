@@ -62,7 +62,7 @@ public class SeatHoldStore {
 		return "OK".equals(result);
 	}
 
-	// requestId로 확정한 좌석만 지운다. 지운 좌석 수를 돌려준다. 결제 승인을 되돌릴 때만 쓴다.
+	// requestId로 확정한 좌석만 지운다. 지운 좌석 수를 돌려준다. 결제 승인을 되돌릴 때와 대사 배치가 쓴다.
 	public int unconfirm(long scheduleId, List<Long> seatIds, String requestId) {
 		Long deleted = redis.execute(UNCONFIRM, seatKeys(scheduleId, seatIds), requestId);
 		return deleted == null ? 0 : deleted.intValue();

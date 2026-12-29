@@ -10,6 +10,12 @@ spring:
   jpa:
     # 컨트롤러에서 지연 로딩을 하지 않는다. 조회는 서비스의 트랜잭션 안에서 끝낸다.
     open-in-view: false
+  task:
+    scheduling:
+      pool:
+        # 예약 작업을 돌리는 스레드 수. 기본값은 1이라, 대사 배치가 토스의 답을 기다리는 동안 1초마다 도는 대기열 배출이 멈춘다.
+        # 예약 작업은 대기열 배출과 대사 배치 두 개다. 더 만들면 이 값도 다시 본다.
+        size: 2
 
 app:
   queue:
@@ -23,6 +29,7 @@ app:
     # 입장 유지 시간: 입장 명단에서 이 시간이 지나면 빠진다
     admission-ttl: 5m
     # 1초마다 도는 배출 스케줄러를 켤지 정한다. 대기열 스위치(enabled)와 다르다.
+    # false면 대사 배치도 함께 멈춘다 (SchedulingConfig).
     # 운영에서 대기열을 켜고 끄는 값이 아니라, 테스트에서 스케줄러를 멈추기 위한 값이다.
     # 운영과 로컬은 true로 두고, 테스트는 src/test/resources/application.properties에서 false로 둔다.
     scheduler-enabled: true

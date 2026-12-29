@@ -273,7 +273,7 @@ class ReservationApiTest {
 	}
 
 	private static TossPayment tossPayment(String paymentKey, String orderId, int amount, String approvedAt) {
-		return new TossPayment(paymentKey, orderId, "DONE", amount, OffsetDateTime.parse(approvedAt));
+		return new TossPayment(paymentKey, orderId, "DONE", amount, amount, OffsetDateTime.parse(approvedAt));
 	}
 
 	// 토스의 시각을 서버 시간대의 시각으로 바꾼다. DB와 응답에는 이 시각이 들어간다.
