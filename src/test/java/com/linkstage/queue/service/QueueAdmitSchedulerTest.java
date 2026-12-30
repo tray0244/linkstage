@@ -24,10 +24,19 @@ import com.linkstage.common.config.SchedulingConfig;
 import com.linkstage.queue.repository.QueueStore;
 
 // 시드의 1·2번 회차(둘 다 판매 중)로 확인한다. 테스트에서는 스케줄러가 스스로 돌지 않으므로 admitAll()을 직접 부른다.
-// 정원 100이고 하드캡은 정원과 같다 (application.yml).
+// 시드 회차는 50석이라 정원이 최소인 150명이다 (application.yml).
 @Import(TestcontainersConfiguration.class)
 @SpringBootTest
 class QueueAdmitSchedulerTest {
+
+	static final int SEED_CAPACITY = 150;
+
+	// 정원이 서로 다른 두 회차를 만들 때 쓰는 번호. 시드와 겹치지 않는다.
+	static final long SHOW_ID = 900L;
+
+	static final long LARGE_SCHEDULE_ID = 901L;
+
+	static final long SMALL_SCHEDULE_ID = 902L;
 
 	@Autowired
 	QueueAdmitScheduler scheduler;
@@ -53,11 +62,13 @@ class QueueAdmitSchedulerTest {
 
 	@AfterEach
 	void cleanUp() {
-		for (long scheduleId : List.of(1L, 2L)) {
+		for (long scheduleId : List.of(1L, 2L, LARGE_SCHEDULE_ID, SMALL_SCHEDULE_ID)) {
 			redis.delete(List.of(QueueStore.key(scheduleId), QueueStore.activeKey(scheduleId)));
 		}
 		// 회차 상태를 바꾼 테스트가 있으므로 되돌린다.
 		jdbc.update("UPDATE schedule SET status = 'ON_SALE' WHERE id IN (1, 2)");
+		// 공연을 지우면 회차, 좌석, 회차 좌석도 함께 지워진다.
+		jdbc.update("DELETE FROM `show` WHERE id = ?", SHOW_ID);
 	}
 
 	@Test
@@ -67,33 +78,54 @@ class QueueAdmitSchedulerTest {
 
 	@Test
 	void 명단이_비어_있고_줄이_정원보다_길면_배출_한_번에_정원만큼_입장한다() {
-		int capacity = queueProperties.capacity();
-		lineUp(1L, capacity + 30);
+		lineUp(1L, SEED_CAPACITY + 30);
 		assertThat(activeSize(1L)).isZero();
 
 		scheduler.admitAll();
 
-		assertThat(activeSize(1L)).isEqualTo(capacity);
+		assertThat(activeSize(1L)).isEqualTo(SEED_CAPACITY);
 		assertThat(queueSize(1L)).isEqualTo(30);
+	}
+
+	// 좌석 7,500석이 넘는 회차를 만들지 않고 설정 값만 본다. 계산은 QueueLimitStoreTest가 확인한다.
+	@Test
+	void 설정의_가장_큰_정원은_750명이다() {
+		assertThat(queueProperties.maxCapacity()).isEqualTo(750);
+	}
+
+	@Test
+	void 회차마다_자기_좌석_수의_10퍼센트만큼_한_번에_입장한다() {
+		createTwoSchedules(3000, 2000);
+		// 팔린 좌석도 정원을 정할 때 센다.
+		assertThat(jdbc.update("UPDATE schedule_seat SET status = 'RESERVED' WHERE schedule_id = ? LIMIT 1000",
+				LARGE_SCHEDULE_ID)).isEqualTo(1000);
+		lineUp(LARGE_SCHEDULE_ID, 400);
+		lineUp(SMALL_SCHEDULE_ID, 400);
+
+		scheduler.admitAll();
+
+		assertThat(activeSize(LARGE_SCHEDULE_ID)).isEqualTo(300);
+		assertThat(activeSize(SMALL_SCHEDULE_ID)).isEqualTo(200);
+		assertThat(queueSize(LARGE_SCHEDULE_ID)).isEqualTo(100);
+		assertThat(queueSize(SMALL_SCHEDULE_ID)).isEqualTo(200);
 	}
 
 	@Test
 	void 예매_페이지에서_두_명이_나가면_다음_배출에서_줄_맨_앞의_두_명이_들어온다() {
-		int capacity = queueProperties.capacity();
-		lineUp(1L, capacity + 3);
+		lineUp(1L, SEED_CAPACITY + 3);
 		scheduler.admitAll();
 		scheduler.admitAll();
 		// 자리가 없으면 더 들어오지 않는다.
-		assertThat(activeSize(1L)).isEqualTo(capacity);
+		assertThat(activeSize(1L)).isEqualTo(SEED_CAPACITY);
 
 		queueService.leave(1L, 1L);
 		queueService.leave(2L, 1L);
 		scheduler.admitAll();
 
-		assertThat(activeSize(1L)).isEqualTo(capacity);
-		assertThat(queueStore.isAdmitted(1L, capacity + 1, System.currentTimeMillis())).isTrue();
-		assertThat(queueStore.isAdmitted(1L, capacity + 2, System.currentTimeMillis())).isTrue();
-		assertThat(queueStore.position(1L, capacity + 3)).contains(1L);
+		assertThat(activeSize(1L)).isEqualTo(SEED_CAPACITY);
+		assertThat(queueStore.isAdmitted(1L, SEED_CAPACITY + 1, System.currentTimeMillis())).isTrue();
+		assertThat(queueStore.isAdmitted(1L, SEED_CAPACITY + 2, System.currentTimeMillis())).isTrue();
+		assertThat(queueStore.position(1L, SEED_CAPACITY + 3)).contains(1L);
 	}
 
 	@Test
@@ -118,6 +150,28 @@ class QueueAdmitSchedulerTest {
 
 		assertThat(activeSize(1L)).isZero();
 		assertThat(activeSize(2L)).isEqualTo(30);
+	}
+
+	// 판매 중인 회차 두 개를 만든다. 두 회차는 같은 공연의 좌석을 앞에서부터 쓴다.
+	private void createTwoSchedules(int largeSeats, int smallSeats) {
+		jdbc.update("INSERT INTO `show` (id, created_by_id, title, venue_name, open_at, status)"
+				+ " VALUES (?, 1, '정원 테스트', '테스트홀', NOW(), 'ON_SALE')", SHOW_ID);
+		jdbc.update("INSERT INTO seat_grade (id, show_id, name, price) VALUES (?, ?, 'R', 1000)", SHOW_ID, SHOW_ID);
+		// 0~9를 네 번 곱해 번호 1~10,000을 만들고, 필요한 만큼만 넣는다.
+		String digit = "(SELECT 0 n UNION SELECT 1 UNION SELECT 2 UNION SELECT 3 UNION SELECT 4"
+				+ " UNION SELECT 5 UNION SELECT 6 UNION SELECT 7 UNION SELECT 8 UNION SELECT 9)";
+		jdbc.update("INSERT INTO seat (show_id, seat_grade_id, section, row_label, seat_no)"
+				+ " SELECT ?, ?, 'A', '1', a.n * 1000 + b.n * 100 + c.n * 10 + d.n + 1 AS no" + " FROM " + digit + " a, " + digit
+				+ " b, " + digit + " c, " + digit + " d HAVING no <= ?", SHOW_ID, SHOW_ID, largeSeats);
+		createSchedule(LARGE_SCHEDULE_ID, largeSeats);
+		createSchedule(SMALL_SCHEDULE_ID, smallSeats);
+	}
+
+	private void createSchedule(long scheduleId, int seats) {
+		jdbc.update("INSERT INTO schedule (id, show_id, starts_at, status) VALUES (?, ?, NOW(), 'ON_SALE')", scheduleId,
+				SHOW_ID);
+		assertThat(jdbc.update("INSERT INTO schedule_seat (schedule_id, seat_id)"
+				+ " SELECT ?, id FROM seat WHERE show_id = ? AND seat_no <= ?", scheduleId, SHOW_ID, seats)).isEqualTo(seats);
 	}
 
 	private void lineUp(long scheduleId, int n) {

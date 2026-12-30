@@ -26,8 +26,8 @@ docker compose up -d
 # 대기열을 끄고 잴 때
 APP_QUEUE_ENABLED=false TOSS_VERIFICATION_VERSION=true java -jar build/libs/stage-0.1.0-SNAPSHOT.jar
 
-# 대기열을 켜고 잴 때. 정원은 APP_QUEUE_CAPACITY로 바꾼다
-APP_QUEUE_ENABLED=true APP_QUEUE_CAPACITY=100 TOSS_VERIFICATION_VERSION=true java -jar build/libs/stage-0.1.0-SNAPSHOT.jar
+# 대기열을 켜고 잴 때
+APP_QUEUE_ENABLED=true TOSS_VERIFICATION_VERSION=true java -jar build/libs/stage-0.1.0-SNAPSHOT.jar
 ```
 
 앱이 뜬 뒤에 회원과 회차를 넣는다. 한 번만 하면 된다.
@@ -40,6 +40,14 @@ docker compose exec -T mysql mysql -ustage -pstage stage < k6/schedules.sql
 - `members.sql`은 회원 1~10,000번을, `schedules.sql`은 재는 회차 네 개를 넣는다. 여러 번 실행해도 결과가 같다.
 - 회차 번호가 좌석 수와 같다: 50, 500, 3000, 10000. 시드의 1·2번 회차는 쓰지 않는다.
 
+정원은 앱이 회차 좌석 수의 10퍼센트로 정한다. 150명보다 작으면 150명, 750명보다 크면 750명이다. 다른 정원으로 재려면 `APP_QUEUE_MINCAPACITY`와 `APP_QUEUE_MAXCAPACITY`를 같은 수로 준다.
+
+| 회차 | 정원 | 비교할 때 몰리는 사람 (`PEOPLE`) |
+|---|---|---|
+| 500석 | 150명 | 750명 (5배) |
+| 3,000석 | 300명 | 1,500명 (5배) |
+| 10,000석 | 750명 | 1,500명 (2배), 3,750명 (5배) |
+
 `TOSS_VERIFICATION_VERSION`은 돈을 내지 않고 예매되게 하는 스위치다. `.env`에 적지 않고 잴 때만 켠다.
 
 ## 재기
@@ -51,10 +59,10 @@ docker compose exec -T mysql mysql -ustage -pstage stage < k6/schedules.sql
 SEATS=500 PEOPLE=100 k6/run.sh hold-capacity.js
 
 # 좌석 현황
-SEATS=10000 PEOPLE=100 k6/run.sh seat-list.js
+SEATS=10000 PEOPLE=750 k6/run.sh seat-list.js
 
 # 대기열 비교. 앱도 같은 스위치로 띄워 둔다
-SEATS=10000 PEOPLE=500 QUEUE=on k6/run.sh queue-compare.js
+SEATS=10000 PEOPLE=1500 QUEUE=on k6/run.sh queue-compare.js
 ```
 
 돌릴 때마다 `run.sh`가 하는 일:

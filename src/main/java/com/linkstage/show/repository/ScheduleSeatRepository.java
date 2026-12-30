@@ -21,6 +21,9 @@ public interface ScheduleSeatRepository extends JpaRepository<ScheduleSeat, Long
 	@Query("select ss from ScheduleSeat ss join fetch ss.seat s where ss.schedule.id = :scheduleId and s.id in :seatIds")
 	List<ScheduleSeat> findAllBySeatIds(@Param("scheduleId") Long scheduleId, @Param("seatIds") Collection<Long> seatIds);
 
+	// 회차의 전체 좌석 수. 팔린 좌석도 센다.
+	long countByScheduleId(Long scheduleId);
+
 	// schedule_seat id로 찾되, 좌석 id를 읽을 수 있게 좌석을 함께 가져온다.
 	@Query("select ss from ScheduleSeat ss join fetch ss.seat where ss.id in :ids")
 	List<ScheduleSeat> findAllWithSeatByIds(@Param("ids") Collection<Long> ids);

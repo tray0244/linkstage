@@ -38,8 +38,10 @@ public class QueueAdmitScheduler {
 		for (Long scheduleId : targetScheduleIds()) {
 			// 한 회차에서 실패해도 다른 회차의 배출은 계속한다.
 			try {
-				queueStore.admit(scheduleId, now, queueLimitStore.capacity(scheduleId), queueLimitStore.hardCap(scheduleId),
-						expireAt);
+				int capacity = queueLimitStore.capacity(scheduleId);
+				// 하드캡(한 번에 들이는 최대 인원)은 정원과 같게 두어 빈자리를 한 번에 채운다.
+				// 좌석 현황이나 좌석 잡기가 느려지면 정원보다 작은 수로 바꾼다.
+				queueStore.admit(scheduleId, now, capacity, capacity, expireAt);
 			}
 			catch (RuntimeException e) {
 				log.error("대기열 배출 실패: 회차 {}", scheduleId, e);
