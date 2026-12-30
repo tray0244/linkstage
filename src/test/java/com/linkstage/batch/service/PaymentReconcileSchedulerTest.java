@@ -230,7 +230,7 @@ class PaymentReconcileSchedulerTest {
 		assertReconciled("req-1", "REFUNDED");
 	}
 
-	// 나눠서 모두 환불하면 토스 상태는 CANCELED가 아니라 PARTIAL_CANCELED로 남는다 (2026-12-27 샌드박스에서 확인).
+	// 나눠서 모두 환불하면 토스 상태는 CANCELED가 아니라 PARTIAL_CANCELED로 남는다 (샌드박스에서 확인).
 	@Test
 	void 나눠서_모두_환불된_결제는_또_환불하지_않고_취소로_적는다() {
 		makeOld("req-1");
