@@ -38,12 +38,14 @@ export function startTime() {
 	return Date.now() + (CONNECT_SECONDS + 10) * 1000;
 }
 
-// 공연 목록을 열어 서버에 미리 접속해 두고, 시작할 시각까지 기다린다. 예매 시각 전에 공연 페이지를 열어 둔 사람과 같다.
+// 서버에 미리 접속해 두고 시작할 시각까지 기다린다. 예매 시각 전에 페이지를 열어 둔 사람과 같다.
+// DB를 쓰지 않는 주소로 접속한다. 공연 목록처럼 DB를 쓰는 주소면 앱의 DB 연결이 모자라 답이 밀린다.
 // 접속하지 못한 사람이 있으면 사람 수가 맞지 않으므로 재지 않고 끝낸다.
 export function startTogether(startAt) {
 	sleep(Math.random() * CONNECT_SECONDS);
-	// 접속이 거부되면 다시 연다. 재는 요청(줄 서기, 좌석 잡기, 결제)은 다시 하지 않는다.
-	while (http.get(`${BASE_URL}/api/shows`, params(exec.vu.idInTest, 'connect')).status !== 200) {
+	// 접속이 거부되거나 5초 안에 답이 없으면 다시 연다. 재는 요청(줄 서기, 좌석 잡기, 결제)은 다시 하지 않는다.
+	const connect = { ...params(exec.vu.idInTest, 'connect'), timeout: '5s' };
+	while (http.get(`${BASE_URL}/swagger-ui/index.html`, connect).status !== 200) {
 		if (Date.now() > startAt) {
 			break;
 		}
