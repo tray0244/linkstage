@@ -1,4 +1,4 @@
-// 좌석 잡기 경합 측정. VU 500명이 회차 1(좌석 50)에 각자 한 번씩 거의 동시에 좌석 잡기를 보낸다.
+// 좌석 잡기 경합 측정. VU 500명이 회차 50(좌석 50)에 각자 한 번씩 거의 동시에 좌석 잡기를 보낸다.
 // SCENARIO=multi: VU마다 무작위 1~4석 / SCENARIO=same: 500명 모두 같은 1석.
 // 앱은 대기열을 끄고(APP_QUEUE_ENABLED=false) local 프로필로 띄운다. 실행 방법은 README.md.
 import http from 'k6/http';
@@ -7,7 +7,7 @@ import { Counter } from 'k6/metrics';
 
 const BASE_URL = __ENV.BASE_URL || 'http://host.docker.internal:8080';
 const SCENARIO = __ENV.SCENARIO || 'multi';
-const SCHEDULE_ID = 1;
+const SCHEDULE_ID = 50;
 const VUS = 500;
 
 if (SCENARIO !== 'multi' && SCENARIO !== 'same') {
