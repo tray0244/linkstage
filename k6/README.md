@@ -90,7 +90,7 @@ SEATS=10000 PEOPLE=1500 QUEUE=on k6/run.sh queue-compare.js
 |---|---|
 | `holdP99` | 응답을 받은 좌석 잡기 요청의 99%가 이 시간 안에 끝났다. 초기화나 다른 요청은 섞이지 않는다 |
 | `waitMed`, `waitP99`, `waitMax` | 줄 서기를 누른 때부터 입장한 것을 안 때까지. 대기열을 끄면 줄 서기 요청 하나의 시간이다 |
-| `listP99` | 200 응답을 받은 좌석 현황 요청의 99%가 이 시간 안에 끝났다. `listed`는 그렇게 받은 사람 수다 |
+| `listP99` | 200 응답을 받은 좌석 현황 요청의 99%가 이 시간 안에 끝났다. `listed`는 그렇게 받은 사람 수다. `seat-list.js`는 브라우저처럼 압축해서 받는다 |
 | `reserved`, `gaveUp` | 예매를 끝낸 사람, 10번 골라도 좌석을 못 잡은 사람 |
 | `serverError`, `noResponse`, `unexpected` | 5xx, 응답을 받지 못함, 그 밖에 예상하지 않은 코드 |
 

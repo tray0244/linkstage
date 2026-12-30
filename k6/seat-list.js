@@ -23,9 +23,11 @@ export function setup() {
 
 export default function (data) {
 	startTogether(data.startAt);
-	// 10,000석의 응답은 1MB쯤이다. k6의 메모리를 아끼려고 받은 뒤 버린다.
-	const res = http.get(`${BASE_URL}/api/schedules/${SCHEDULE_ID}/seats`,
-		Object.assign(params(1, 'seats'), { responseType: 'none' }));
+	// 10,000석의 응답은 압축을 풀면 1MB쯤이다. k6의 메모리를 아끼려고 받은 뒤 버린다.
+	const request = { ...params(1, 'seats'), responseType: 'none' };
+	// 브라우저처럼 압축해서 받는다. k6는 이 헤더를 스스로 보내지 않는다.
+	request.headers['Accept-Encoding'] = 'gzip';
+	const res = http.get(`${BASE_URL}/api/schedules/${SCHEDULE_ID}/seats`, request);
 	if (!countBad(res, [200], counters)) {
 		listed.add(1);
 		listTime.add(res.timings.duration);
