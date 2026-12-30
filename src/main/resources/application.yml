@@ -36,6 +36,9 @@ app:
     # 운영에서 대기열을 켜고 끄는 값이 아니라, 테스트에서 스케줄러를 멈추기 위한 값이다.
     # 운영과 로컬은 true로 두고, 테스트는 src/test/resources/application.properties에서 false로 둔다.
     scheduler-enabled: true
+  seat-list:
+    # 한 번 읽은 회차 좌석 현황을 모든 사람에게 함께 주는 시간. 그만큼 좌석 상태가 늦게 보일 수 있다.
+    cache-ttl: 1s
 
 toss:
   # 토스 결제 키. 값은 .env에만 둔다 (결정 "토스 시크릿 키는 .env에 두고 설정에서 가져온다").
