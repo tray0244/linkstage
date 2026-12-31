@@ -23,6 +23,7 @@ import org.springframework.web.context.WebApplicationContext;
 
 import com.linkstage.TestcontainersConfiguration;
 import com.linkstage.queue.repository.AdmissionTestHelper;
+import com.linkstage.show.SalesCloseTestHelper;
 
 // 시드의 1번 회차(좌석 1~50, 공연의 1회 최대 4매)와 시드 회원 1·2번으로 확인한다.
 // 테스트가 만든 Redis 키와 DB 행은 끝나면 지운다.
@@ -69,8 +70,9 @@ class SeatHoldApiTest {
 		jdbc.update("DELETE sh FROM seat_hold sh JOIN hold_group g ON g.id = sh.hold_group_id WHERE g.schedule_id = ?",
 				OTHER_SCHEDULE_ID);
 		jdbc.update("DELETE FROM hold_group WHERE schedule_id = ?", OTHER_SCHEDULE_ID);
-		// 회차 상태를 바꾼 테스트가 있으므로 되돌린다.
+		// 회차 상태나 예매 종료 시각을 바꾼 테스트가 있으므로 되돌린다.
 		jdbc.update("UPDATE schedule SET status = 'ON_SALE' WHERE id = ?", SCHEDULE_ID);
+		SalesCloseTestHelper.reopen(jdbc, SCHEDULE_ID);
 	}
 
 	@Test
@@ -276,6 +278,36 @@ class SeatHoldApiTest {
 	void 처리한_뒤_판매가_끝나도_같은_requestId는_처음_결과를_준다() throws Exception {
 		hold(1, "req-1", "[1, 2]").andExpect(status().isCreated());
 		jdbc.update("UPDATE schedule SET status = 'SOLD_OUT' WHERE id = ?", SCHEDULE_ID);
+
+		hold(1, "req-1", "[1, 2]").andExpect(status().isCreated())
+			.andExpect(jsonPath("$.requestId").value("req-1"))
+			.andExpect(jsonPath("$.seatIds").value(contains(1, 2)));
+	}
+
+	@Test
+	void 예매가_끝난_회차는_409이고_좌석을_잡지_않는다() throws Exception {
+		SalesCloseTestHelper.close(jdbc, SCHEDULE_ID);
+
+		hold(1, "req-1", "[1]").andExpect(status().isConflict())
+			.andExpect(jsonPath("$.code").value("SALES_CLOSED"))
+			.andExpect(jsonPath("$.message").value("예매가 끝났습니다."));
+		assertThat(redis.hasKey("schedule_seat:{" + SCHEDULE_ID + "}:1")).isFalse();
+	}
+
+	@Test
+	void 예매가_끝나면_입장_명단에_없는_회원에게도_끝났다고_알린다() throws Exception {
+		SalesCloseTestHelper.close(jdbc, SCHEDULE_ID);
+		redis.delete("queue_active:{" + SCHEDULE_ID + "}");
+
+		hold(1, "req-1", "[1]").andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("SALES_CLOSED"));
+	}
+
+	@Test
+	void 처리한_뒤_예매가_끝나도_같은_requestId는_처음_결과를_준다() throws Exception {
+		hold(1, "req-1", "[1, 2]").andExpect(status().isCreated());
+		SalesCloseTestHelper.close(jdbc, SCHEDULE_ID);
+		// 새 요청은 거절된다.
+		hold(1, "req-2", "[3]").andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("SALES_CLOSED"));
 
 		hold(1, "req-1", "[1, 2]").andExpect(status().isCreated())
 			.andExpect(jsonPath("$.requestId").value("req-1"))

@@ -20,6 +20,7 @@ import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.context.WebApplicationContext;
 
 import com.linkstage.TestcontainersConfiguration;
+import com.linkstage.show.SalesCloseTestHelper;
 import com.linkstage.queue.repository.AdmissionTestHelper;
 
 // 대기열 스위치를 끈 앱. 설정이 다르므로 Spring이 앱을 한 번 더 띄운다.
@@ -46,11 +47,12 @@ class QueueDisabledTest {
 		redis.delete("queue:{" + SCHEDULE_ID + "}");
 	}
 
-	// 회차 상태를 바꾼 테스트가 있으므로 되돌린다.
+	// 회차 상태나 예매 종료 시각을 바꾼 테스트가 있으므로 되돌린다.
 	@AfterEach
 	void cleanUp() {
 		redis.delete("queue_active:{" + SCHEDULE_ID + "}");
 		jdbc.update("UPDATE schedule SET status = 'ON_SALE' WHERE id = ?", SCHEDULE_ID);
+		SalesCloseTestHelper.reopen(jdbc, SCHEDULE_ID);
 	}
 
 	@Test
@@ -88,6 +90,15 @@ class QueueDisabledTest {
 		mvc.perform(post("/api/schedules/{id}/queue", SCHEDULE_ID).header("X-Member-Id", 1))
 			.andExpect(status().isConflict())
 			.andExpect(jsonPath("$.code").value("NOT_ON_SALE"));
+	}
+
+	@Test
+	void 꺼져도_예매가_끝난_회차에_줄_서면_409다() throws Exception {
+		SalesCloseTestHelper.close(jdbc, SCHEDULE_ID);
+
+		mvc.perform(post("/api/schedules/{id}/queue", SCHEDULE_ID).header("X-Member-Id", 1))
+			.andExpect(status().isConflict())
+			.andExpect(jsonPath("$.code").value("SALES_CLOSED"));
 	}
 
 	@Test

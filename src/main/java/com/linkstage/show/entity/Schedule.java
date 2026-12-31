@@ -39,6 +39,9 @@ public class Schedule {
 	@Column(name = "starts_at", nullable = false)
 	private LocalDateTime startsAt;
 
+	@Column(name = "sales_close_at", nullable = false)
+	private LocalDateTime salesCloseAt;
+
 	@Enumerated(EnumType.STRING)
 	@JdbcTypeCode(SqlTypes.VARCHAR)
 	@Column(nullable = false, length = 30)
@@ -56,6 +59,12 @@ public class Schedule {
 	// 판매 중인지는 회차 상태만 보고 정한다. 공연 상태는 보지 않는다.
 	public boolean isOnSale() {
 		return status == ScheduleStatus.ON_SALE;
+	}
+
+	// 예매가 끝났는지. 종료 시각 정각부터 끝난 것으로 본다.
+	// 끝나도 DB의 회차 상태는 바꾸지 않는다. 그래서 상태가 ON_SALE인지와 따로 본다.
+	public boolean isSalesClosed(LocalDateTime now) {
+		return !now.isBefore(salesCloseAt);
 	}
 
 }

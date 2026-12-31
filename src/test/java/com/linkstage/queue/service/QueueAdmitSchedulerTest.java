@@ -5,7 +5,9 @@ import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.verify;
 
+import java.time.LocalDateTime;
 import java.util.List;
 
 import org.junit.jupiter.api.AfterEach;
@@ -21,7 +23,9 @@ import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import com.linkstage.TestcontainersConfiguration;
 import com.linkstage.common.config.QueueProperties;
 import com.linkstage.common.config.SchedulingConfig;
+import com.linkstage.queue.repository.AdmissionTestHelper;
 import com.linkstage.queue.repository.QueueStore;
+import com.linkstage.show.SalesCloseTestHelper;
 
 // 시드의 1·2번 회차(둘 다 판매 중)로 확인한다. 테스트에서는 스케줄러가 스스로 돌지 않으므로 admitAll()을 직접 부른다.
 // 시드 회차는 50석이라 정원이 최소인 150명이다 (application.yml).
@@ -65,8 +69,10 @@ class QueueAdmitSchedulerTest {
 		for (long scheduleId : List.of(1L, 2L, LARGE_SCHEDULE_ID, SMALL_SCHEDULE_ID)) {
 			redis.delete(List.of(QueueStore.key(scheduleId), QueueStore.activeKey(scheduleId)));
 		}
-		// 회차 상태를 바꾼 테스트가 있으므로 되돌린다.
+		// 회차 상태나 예매 종료 시각을 바꾼 테스트가 있으므로 되돌린다.
 		jdbc.update("UPDATE schedule SET status = 'ON_SALE' WHERE id IN (1, 2)");
+		SalesCloseTestHelper.reopen(jdbc, 1);
+		SalesCloseTestHelper.reopen(jdbc, 2);
 		// 공연을 지우면 회차, 좌석, 회차 좌석도 함께 지워진다.
 		jdbc.update("DELETE FROM `show` WHERE id = ?", SHOW_ID);
 	}
@@ -140,6 +146,35 @@ class QueueAdmitSchedulerTest {
 	}
 
 	@Test
+	void 예매가_끝난_회차는_줄만_지우고_아무도_들이지_않는다() {
+		lineUp(1L, 30);
+		lineUp(2L, SEED_CAPACITY + 30);
+		AdmissionTestHelper.admit(redis, 1L, 901, 902);
+		SalesCloseTestHelper.close(jdbc, 1);
+
+		scheduler.admitAll();
+
+		assertThat(queueSize(1L)).isZero();
+		// 끝나기 전에 입장한 두 명은 명단에 그대로 있다. 줄에 있던 사람은 들어오지 않았다.
+		assertThat(activeSize(1L)).isEqualTo(2);
+		// 끝나지 않은 회차는 지금처럼 배출하고 줄이 남는다.
+		assertThat(activeSize(2L)).isEqualTo(SEED_CAPACITY);
+		assertThat(queueSize(2L)).isEqualTo(30);
+	}
+
+	@Test
+	void 줄을_지우다_실패해도_다음_회차는_배출한다() {
+		doThrow(new IllegalStateException("줄 지우기 실패 흉내")).when(queueStore).clearQueue(1L);
+		lineUp(2L, 30);
+		SalesCloseTestHelper.close(jdbc, 1);
+
+		scheduler.admitAll();
+
+		verify(queueStore).clearQueue(1L);
+		assertThat(activeSize(2L)).isEqualTo(30);
+	}
+
+	@Test
 	void 한_회차에서_실패해도_다음_회차는_배출한다() {
 		doThrow(new IllegalStateException("배출 실패 흉내")).when(queueStore)
 			.admit(eq(1L), anyLong(), anyInt(), anyInt(), anyLong());
@@ -168,8 +203,9 @@ class QueueAdmitSchedulerTest {
 	}
 
 	private void createSchedule(long scheduleId, int seats) {
-		jdbc.update("INSERT INTO schedule (id, show_id, starts_at, status) VALUES (?, ?, NOW(), 'ON_SALE')", scheduleId,
-				SHOW_ID);
+		LocalDateTime tomorrow = LocalDateTime.now().plusDays(1);
+		jdbc.update("INSERT INTO schedule (id, show_id, starts_at, sales_close_at, status) VALUES (?, ?, ?, ?, 'ON_SALE')",
+				scheduleId, SHOW_ID, tomorrow, tomorrow);
 		assertThat(jdbc.update("INSERT INTO schedule_seat (schedule_id, seat_id)"
 				+ " SELECT ?, id FROM seat WHERE show_id = ? AND seat_no <= ?", scheduleId, SHOW_ID, seats)).isEqualTo(seats);
 	}

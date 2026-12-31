@@ -19,7 +19,7 @@ public class ShowController {
 
 	private final ShowQueryService showQueryService;
 
-	@Operation(summary = "공연 목록", description = "판매 중(ON_SALE)인 공연과 그 회차 목록을 준다. 성공하면 200.")
+	@Operation(summary = "공연 목록", description = "판매 중(ON_SALE)인 공연과 그 회차 목록을 준다. 예매 종료 시각이 지난 회차는 상태가 FINISHED다. 성공하면 200.")
 	@GetMapping("/api/shows")
 	public List<ShowResponse> shows() {
 		return showQueryService.findOnSaleShows();

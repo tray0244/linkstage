@@ -73,6 +73,10 @@ public class SeatHoldService {
 		if (!schedule.isOnSale()) {
 			throw new BusinessException(ErrorCode.NOT_ON_SALE, ErrorMessage.SCHEDULE_NOT_ON_SALE + scheduleId);
 		}
+		// 종료 전에 잡은 좌석은 종료 뒤에도 결제할 수 있다. 결제는 종료 시각을 보지 않는다.
+		if (schedule.isSalesClosed(LocalDateTime.now())) {
+			throw new BusinessException(ErrorCode.SALES_CLOSED);
+		}
 
 		// 대기열이 켜져 있으면 입장 명단에 있고 만료되지 않은 회원만 받는다. 입장 토큰 없이 명단을 직접 본다.
 		// 이 확인과 hold.lua 사이의 몇 밀리초 틈은 받아들인다.

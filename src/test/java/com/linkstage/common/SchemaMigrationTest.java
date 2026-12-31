@@ -197,7 +197,8 @@ class SchemaMigrationTest {
 		jdbc.update("INSERT INTO `show` (created_by_id, title, venue_name, open_at, status)"
 				+ " VALUES (?, '테스트 공연', '테스트 홀', NOW(6), 'ON_SALE')", adminId);
 		long showId = lastInsertId();
-		jdbc.update("INSERT INTO schedule (show_id, starts_at, status) VALUES (?, NOW(6), 'ON_SALE')", showId);
+		jdbc.update("INSERT INTO schedule (show_id, starts_at, sales_close_at, status)"
+				+ " VALUES (?, NOW(6), NOW(6), 'ON_SALE')", showId);
 		return lastInsertId();
 	}
 

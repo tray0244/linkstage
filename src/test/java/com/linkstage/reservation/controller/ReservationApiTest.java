@@ -101,7 +101,7 @@ class ReservationApiTest {
 			.andExpect(jsonPath("$[0].orderId").value(orderId))
 			.andExpect(jsonPath("$[0].showTitle").value("링크스테이지 콘서트"))
 			.andExpect(jsonPath("$[0].venueName").value("링크홀"))
-			.andExpect(jsonPath("$[0].startsAt").value("2026-12-24T19:00:00"))
+			.andExpect(jsonPath("$[0].startsAt").value("2027-12-24T19:00:00"))
 			.andExpect(jsonPath("$[0].amount").value(110000 + 88000))
 			.andExpect(jsonPath("$[0].confirmedAt").value(serverTime(APPROVED_AT)))
 			.andExpect(jsonPath("$[0].seats[*].seatId").value(contains(1, 21)))
@@ -154,8 +154,8 @@ class ReservationApiTest {
 		String schedule2 = book(1, 2, "req-2", "[1]", APPROVED_AT);
 
 		list(1).andExpect(jsonPath("$.length()").value(2))
-			.andExpect(jsonPath("$[?(@.orderId == '" + schedule1 + "')].startsAt").value("2026-12-24T19:00:00"))
-			.andExpect(jsonPath("$[?(@.orderId == '" + schedule2 + "')].startsAt").value("2026-12-25T19:00:00"));
+			.andExpect(jsonPath("$[?(@.orderId == '" + schedule1 + "')].startsAt").value("2027-12-24T19:00:00"))
+			.andExpect(jsonPath("$[?(@.orderId == '" + schedule2 + "')].startsAt").value("2027-12-25T19:00:00"));
 	}
 
 	@Test

@@ -22,6 +22,7 @@ public enum ErrorCode {
 	HOLD_EXPIRED(HttpStatus.CONFLICT, "좌석이 만료되었습니다."),
 	ALREADY_PAID(HttpStatus.CONFLICT, "이미 결제가 완료되었습니다."),
 	NOT_ON_SALE(HttpStatus.CONFLICT, "판매 중인 회차가 아닙니다."),
+	SALES_CLOSED(HttpStatus.CONFLICT, "예매가 끝났습니다."),
 	NOT_CANCELABLE(HttpStatus.CONFLICT, "취소할 수 없는 예매입니다."),
 	PAYMENT_FAILED(HttpStatus.INTERNAL_SERVER_ERROR, "결제를 처리하지 못했습니다. 잠시 후 다시 시도해 주세요.");
 

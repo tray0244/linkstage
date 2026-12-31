@@ -48,6 +48,7 @@ import com.linkstage.payment.client.TossPayment;
 import com.linkstage.payment.client.TossPaymentClient;
 import com.linkstage.payment.client.TossPaymentException;
 import com.linkstage.queue.repository.AdmissionTestHelper;
+import com.linkstage.show.SalesCloseTestHelper;
 
 // 결제 승인 API. 토스는 가짜(@MockitoBean)로 바꾼다. 진짜 토스는 부르지 않는다.
 // 시드의 1번 회차(좌석 1~20은 R석 110,000원, 21~50은 S석 88,000원)와 회원 1·2번으로 확인한다.
@@ -112,6 +113,7 @@ class PaymentConfirmApiTest {
 				SCHEDULE_ID);
 		jdbc.update("DELETE FROM hold_group WHERE schedule_id = ?", SCHEDULE_ID);
 		jdbc.update("UPDATE schedule_seat SET status = 'AVAILABLE' WHERE schedule_id = ?", SCHEDULE_ID);
+		SalesCloseTestHelper.reopen(jdbc, SCHEDULE_ID);
 	}
 
 	@Test
@@ -237,6 +239,22 @@ class PaymentConfirmApiTest {
 		confirm(1, "pk-1", orderId, AMOUNT).andExpect(status().isOk());
 
 		assertThat(reservationCount("req-1")).isEqualTo(2);
+	}
+
+	@Test
+	void 종료_전에_잡은_좌석은_예매가_끝난_뒤에도_결제_준비와_승인을_하고_예매된다() throws Exception {
+		hold(1, "req-9", "[5]");
+		SalesCloseTestHelper.close(jdbc, SCHEDULE_ID);
+		// 예매가 정말 끝났는지 먼저 본다.
+		mvc.perform(post("/api/schedules/{id}/queue", SCHEDULE_ID).header("X-Member-Id", 2))
+			.andExpect(status().isConflict())
+			.andExpect(jsonPath("$.code").value("SALES_CLOSED"));
+
+		String lateOrderId = prepare(1, "req-9");
+		confirm(1, "pk-9", lateOrderId, 110000).andExpect(status().isOk());
+
+		assertThat(reservationCount("req-9")).isEqualTo(1);
+		assertThat(seatStatuses(5)).containsOnly("RESERVED");
 	}
 
 	@Test

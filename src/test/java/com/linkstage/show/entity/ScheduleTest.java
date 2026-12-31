@@ -2,6 +2,9 @@ package com.linkstage.show.entity;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.time.LocalDateTime;
+
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.springframework.test.util.ReflectionTestUtils;
@@ -17,6 +20,17 @@ class ScheduleTest {
 		ReflectionTestUtils.setField(schedule, "status", status);
 
 		assertThat(schedule.isOnSale()).isEqualTo(status == ScheduleStatus.ON_SALE);
+	}
+
+	@Test
+	void 종료_시각_정각부터_예매가_끝난_것이다() {
+		LocalDateTime closeAt = LocalDateTime.of(2030, 1, 2, 17, 0);
+		Schedule schedule = new Schedule();
+		ReflectionTestUtils.setField(schedule, "salesCloseAt", closeAt);
+
+		assertThat(schedule.isSalesClosed(closeAt.minusNanos(1))).isFalse();
+		assertThat(schedule.isSalesClosed(closeAt)).isTrue();
+		assertThat(schedule.isSalesClosed(closeAt.plusNanos(1))).isTrue();
 	}
 
 }

@@ -22,6 +22,7 @@ import org.springframework.web.context.WebApplicationContext;
 
 import com.linkstage.TestcontainersConfiguration;
 import com.linkstage.queue.repository.AdmissionTestHelper;
+import com.linkstage.show.SalesCloseTestHelper;
 
 // 시드의 1번 회차로 확인한다. 대기열 스위치는 기본값(켜짐)이다.
 @Import(TestcontainersConfiguration.class)
@@ -50,8 +51,9 @@ class QueueApiTest {
 	void cleanUp() {
 		redis.delete("queue:{" + SCHEDULE_ID + "}");
 		redis.delete("queue_active:{" + SCHEDULE_ID + "}");
-		// 회차 상태를 바꾼 테스트가 있으므로 되돌린다.
+		// 회차 상태나 예매 종료 시각을 바꾼 테스트가 있으므로 되돌린다.
 		jdbc.update("UPDATE schedule SET status = 'ON_SALE' WHERE id = ?", SCHEDULE_ID);
+		SalesCloseTestHelper.reopen(jdbc, SCHEDULE_ID);
 	}
 
 	@Test
@@ -112,6 +114,33 @@ class QueueApiTest {
 		join(1).andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("NOT_ON_SALE"));
 
 		assertThat(redis.hasKey("queue:{" + SCHEDULE_ID + "}")).isFalse();
+	}
+
+	@Test
+	void 예매가_끝난_회차에_줄_서면_409이고_대기열_키가_생기지_않는다() throws Exception {
+		SalesCloseTestHelper.close(jdbc, SCHEDULE_ID);
+
+		join(1).andExpect(status().isConflict())
+			.andExpect(jsonPath("$.code").value("SALES_CLOSED"))
+			.andExpect(jsonPath("$.message").value("예매가 끝났습니다."));
+
+		assertThat(redis.hasKey("queue:{" + SCHEDULE_ID + "}")).isFalse();
+	}
+
+	@Test
+	void 예매가_끝난_회차의_줄에_없는_회원이_순번을_물으면_끝났다고_알린다() throws Exception {
+		SalesCloseTestHelper.close(jdbc, SCHEDULE_ID);
+
+		me(1).andExpect(status().isConflict())
+			.andExpect(jsonPath("$.code").value("SALES_CLOSED"))
+			.andExpect(jsonPath("$.message").value("예매가 끝났습니다."));
+	}
+
+	@Test
+	void 없는_회차의_순번을_물으면_404다() throws Exception {
+		mvc.perform(get("/api/schedules/{id}/queue/me", 999_999L).header("X-Member-Id", 1))
+			.andExpect(status().isNotFound())
+			.andExpect(jsonPath("$.code").value("NOT_FOUND"));
 	}
 
 	@Test

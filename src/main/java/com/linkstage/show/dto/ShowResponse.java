@@ -10,17 +10,24 @@ import com.linkstage.show.entity.Show;
 public record ShowResponse(Long id, String title, String venueName, LocalDateTime openAt, int maxTicketsPerOrder,
 		List<ScheduleResponse> schedules) {
 
-	public record ScheduleResponse(Long id, LocalDateTime startsAt, ScheduleStatus status) {
+	public record ScheduleResponse(Long id, LocalDateTime startsAt, LocalDateTime salesCloseAt,
+			ScheduleStatus status) {
 
-		public static ScheduleResponse from(Schedule schedule) {
-			return new ScheduleResponse(schedule.getId(), schedule.getStartsAt(), schedule.getStatus());
+		// 예매가 끝난 회차는 DB의 상태와 관계없이 FINISHED로 준다.
+		public static ScheduleResponse from(Schedule schedule, LocalDateTime now) {
+			ScheduleStatus status = schedule.isSalesClosed(now) ? ScheduleStatus.FINISHED : schedule.getStatus();
+			return new ScheduleResponse(schedule.getId(), schedule.getStartsAt(), schedule.getSalesCloseAt(), status);
 		}
 
 	}
 
-	public static ShowResponse from(Show show) {
+	public static ShowResponse from(Show show, LocalDateTime now) {
+		List<ScheduleResponse> schedules = show.getSchedules()
+			.stream()
+			.map(schedule -> ScheduleResponse.from(schedule, now))
+			.toList();
 		return new ShowResponse(show.getId(), show.getTitle(), show.getVenueName(), show.getOpenAt(),
-				show.getMaxTicketsPerOrder(), show.getSchedules().stream().map(ScheduleResponse::from).toList());
+				show.getMaxTicketsPerOrder(), schedules);
 	}
 
 }

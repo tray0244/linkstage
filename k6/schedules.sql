@@ -7,11 +7,11 @@ SET SESSION cte_max_recursion_depth = 10000;
 INSERT IGNORE INTO `show` (id, created_by_id, title, description, venue_name, open_at, max_tickets_per_order, status)
 VALUES (1000, 1, 'k6 측정용 공연', '부하 테스트에서만 쓴다', 'k6홀', '2026-10-01 20:00:00', 4, 'ON_SALE');
 
-INSERT IGNORE INTO schedule (id, show_id, starts_at, status)
-VALUES (50, 1000, '2027-12-31 19:00:00', 'ON_SALE'),
-       (500, 1000, '2027-12-31 19:00:00', 'ON_SALE'),
-       (3000, 1000, '2027-12-31 19:00:00', 'ON_SALE'),
-       (10000, 1000, '2027-12-31 19:00:00', 'ON_SALE');
+INSERT IGNORE INTO schedule (id, show_id, starts_at, sales_close_at, status)
+VALUES (50, 1000, '2027-12-31 19:00:00', '2027-12-31 19:00:00', 'ON_SALE'),
+       (500, 1000, '2027-12-31 19:00:00', '2027-12-31 19:00:00', 'ON_SALE'),
+       (3000, 1000, '2027-12-31 19:00:00', '2027-12-31 19:00:00', 'ON_SALE'),
+       (10000, 1000, '2027-12-31 19:00:00', '2027-12-31 19:00:00', 'ON_SALE');
 
 INSERT IGNORE INTO seat_grade (id, show_id, name, price)
 VALUES (1000, 1000, 'R', 110000);

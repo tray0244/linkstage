@@ -55,6 +55,11 @@ public class QueueStore {
 		return Optional.ofNullable(rank).map(r -> r + 1);
 	}
 
+	// 예매가 끝난 회차의 줄을 지운다. 입장 명단은 지우지 않는다.
+	public void clearQueue(long scheduleId) {
+		redis.delete(key(scheduleId));
+	}
+
 	// 배출 한 번: 만료 정리 → 빈자리(정원 − 명단 인원, 하드캡 이하)만큼 줄 앞에서 꺼내 명단에 넣는다.
 	// 이번에 입장시킨 인원을 돌려준다.
 	public int admit(long scheduleId, long nowMillis, int capacity, int hardCap, long expireAtMillis) {

@@ -16,8 +16,6 @@ public interface ScheduleRepository extends JpaRepository<Schedule, Long> {
 	@Query("select sc from Schedule sc join fetch sc.show where sc.id = :id")
 	Optional<Schedule> findWithShow(@Param("id") Long id);
 
-	// 상태가 같은 회차의 id만 읽는다.
-	@Query("select sc.id from Schedule sc where sc.status = :status")
-	List<Long> findIdsByStatus(@Param("status") ScheduleStatus status);
+	List<Schedule> findAllByStatus(ScheduleStatus status);
 
 }
