@@ -1,6 +1,6 @@
 # local 프로필 — docker-compose로 띄운 MySQL / Redis에 붙는다.
 # 테스트는 이 주소를 쓰지 않는다 (Testcontainers가 연결 정보를 덮어쓴다).
-# 테스트 전용 API(토큰 발급, 회차 좌석 초기화)는 이 프로필에서만 켠다.
+# 테스트 전용 API(회차 좌석 초기화, 결제창 페이지)는 이 프로필에서만 켠다.
 spring:
   datasource:
     url: jdbc:mysql://localhost:3307/stage?serverTimezone=Asia/Seoul&characterEncoding=UTF-8
