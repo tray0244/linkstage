@@ -19,6 +19,6 @@ spring:
       ddl-auto: validate
 
 toss:
-  # 가짜 토스(Verification Version). k6로 잴 때만 켠다. 켜면 결제하지 않아도 예매된다.
+  # 모의 결제. k6로 잴 때만 켠다. 켜면 결제하지 않아도 예매된다.
   # local이 아닌 프로필에서는 true로 두어도 켜지지 않는다.
-  verification-version: ${TOSS_VERIFICATION_VERSION:false}
+  mock: ${TOSS_MOCK:false}

@@ -1,5 +1,5 @@
 // 대기열 켬/끔 비교. PEOPLE명이 같은 순간에 몰려와 각자 한 번씩 예매한다.
-// 줄 서기 → 2초마다 내 순번 확인 → 좌석 잡기 → 결제 준비 → 결제 승인. 토스는 가짜(Verification Version)다.
+// 줄 서기 → 2초마다 내 순번 확인 → 좌석 잡기 → 결제 준비 → 결제 승인. 결제는 모의 결제다.
 // 좌석을 10번 골라도 못 잡으면 예매 페이지에서 나간다. 나간 자리에는 다음 사람이 들어온다.
 import http from 'k6/http';
 import exec from 'k6/execution';
@@ -32,12 +32,12 @@ export const options = onceEach('15m');
 
 export function setup() {
 	prepareSchedule(QUEUE);
-	// 한 명이 먼저 예매해 본다. 가짜 토스가 꺼져 있으면 여기서 끝난다. 끄고 재면 진짜 토스를 수천 번 부르게 된다.
+	// 한 명이 먼저 예매해 본다. 모의 결제가 꺼져 있으면 여기서 끝난다. 끄고 재면 진짜 토스를 수천 번 부르게 된다.
 	const runId = Date.now();
 	const admitted = waitForTurn(1, () => {});
 	const requestId = admitted && holdRandomSeat(1, `${runId}-setup`, () => {});
 	if (!requestId || pay(1, requestId, () => false) !== 200) {
-		exec.test.abort('한 명도 예매하지 못했다. 앱을 TOSS_VERIFICATION_VERSION=true로 띄웠는지 본다');
+		exec.test.abort('한 명도 예매하지 못했다. 앱을 TOSS_MOCK=true로 띄웠는지 본다');
 	}
 	reset();
 	return { runId, startAt: startTime() };

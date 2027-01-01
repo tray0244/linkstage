@@ -7,7 +7,7 @@
 | `seat-list.js` | 정원만큼의 사람이 동시에 좌석 현황을 열 때 얼마나 걸리나 | 상관없음 |
 | `queue-compare.js` | 정원보다 많은 사람이 몰렸을 때 대기열이 있고 없고의 차이 | 켬, 끔 |
 
-토스는 가짜로 바꾸고 잰다. k6는 토스 결제창을 누를 수 없다. 앱, MySQL, Redis, k6를 컴퓨터 한 대에서 함께 돌린다.
+실제 토스를 부르지 않고 모의 결제로 잰다. k6는 토스 결제창을 누를 수 없다. 앱, MySQL, Redis, k6를 컴퓨터 한 대에서 함께 돌린다.
 
 ## 준비
 
@@ -24,10 +24,10 @@ docker compose up -d
 
 ```bash
 # 대기열을 끄고 잴 때
-APP_QUEUE_ENABLED=false TOSS_VERIFICATION_VERSION=true java -jar build/libs/stage-0.1.0-SNAPSHOT.jar
+APP_QUEUE_ENABLED=false TOSS_MOCK=true java -jar build/libs/stage-0.1.0-SNAPSHOT.jar
 
 # 대기열을 켜고 잴 때
-APP_QUEUE_ENABLED=true TOSS_VERIFICATION_VERSION=true java -jar build/libs/stage-0.1.0-SNAPSHOT.jar
+APP_QUEUE_ENABLED=true TOSS_MOCK=true java -jar build/libs/stage-0.1.0-SNAPSHOT.jar
 ```
 
 앱이 뜬 뒤에 회원과 회차를 넣는다. 한 번만 하면 된다.
@@ -50,7 +50,7 @@ docker compose exec -T mysql mysql -ustage -pstage stage < k6/schedules.sql
 
 10,000석에 3,750명(5배)은 컴퓨터 한 대에서 값이 크게 흔들려 재지 않는다.
 
-`TOSS_VERIFICATION_VERSION`은 돈을 내지 않고 예매되게 하는 스위치다. `.env`에 적지 않고 잴 때만 켠다.
+`TOSS_MOCK`은 모의 결제를 켜는 스위치다. 켜면 돈을 내지 않아도 예매된다. `.env`에 적지 않고 잴 때만 켠다.
 
 ## 재기
 
@@ -73,7 +73,7 @@ SEATS=10000 PEOPLE=1500 QUEUE=on k6/run.sh queue-compare.js
 2. DB에서 예매나 선점이 둘인 좌석, 환불된 결제가 있는지 센다. 있으면 멈춘다.
 3. 성공한 사람이 한 명도 없거나, k6가 성공으로 센 예매와 좌석이 DB에 없으면 멈춘다. 오류가 없었다면 두 수가 꼭 같은지도 본다.
 4. 끝까지 하지 못한 사람이 있는지 본다. 시간이 다 되어 k6가 중간에 끊은 사람이 있으면 멈춘다.
-5. 회차를 초기화한다. 중간에 멈추면 원인을 볼 수 있게 초기화하지 않고, 초기화하는 명령을 보여 준다. 앱을 끄기 전에 꼭 초기화한다. 가짜로 만든 예매를 남기면 대사 배치가 진짜 토스에서 찾지 못한다.
+5. 회차를 초기화한다. 중간에 멈추면 원인을 볼 수 있게 초기화하지 않고, 초기화하는 명령을 보여 준다. 앱을 끄기 전에 꼭 초기화한다. 모의 결제로 만든 예매를 남기면 대사 배치가 진짜 토스에서 찾지 못한다.
 
 ### 한 사람이 하는 일
 

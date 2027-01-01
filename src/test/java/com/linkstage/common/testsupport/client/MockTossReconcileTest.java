@@ -27,10 +27,10 @@ import com.linkstage.queue.repository.AdmissionTestHelper;
 import com.linkstage.seat.dto.HoldRequest;
 import com.linkstage.seat.service.SeatHoldService;
 
-// 가짜 토스를 켠 앱에서 예매하고 대사 배치를 돌린다. 설정이 다르므로 Spring이 앱을 한 번 더 띄운다.
+// 모의 결제를 켠 앱에서 예매하고 대사 배치를 돌린다. 설정이 다르므로 Spring이 앱을 한 번 더 띄운다.
 @Import(TestcontainersConfiguration.class)
-@SpringBootTest(properties = "toss.verification-version=true")
-class VerificationVersionTossReconcileTest {
+@SpringBootTest(properties = "toss.mock=true")
+class MockTossReconcileTest {
 
 	static final long SCHEDULE_ID = 1L;
 
@@ -57,7 +57,7 @@ class VerificationVersionTossReconcileTest {
 
 	@BeforeEach
 	void setUp() {
-		assertThat(toss).isInstanceOf(VerificationVersionTossClient.class);
+		assertThat(toss).isInstanceOf(MockTossClient.class);
 		assertThat(count("SELECT COUNT(*) FROM payment")).isZero();
 		AdmissionTestHelper.admit(redis, SCHEDULE_ID, 1, 2);
 	}
@@ -76,10 +76,10 @@ class VerificationVersionTossReconcileTest {
 
 	// 회원 2는 결제 준비만 하고 나갔다. 배치가 실제로 돌았는지는 이 결제가 닫히는 것으로 안다.
 	@Test
-	void 가짜_토스를_켠_동안_대사_배치가_돌아도_정상_예매를_환불하지_않는다() {
+	void 모의_결제를_켠_동안_대사_배치가_돌아도_정상_예매를_환불하지_않는다() {
 		PreparePaymentResponse paid = prepare(1, 1);
 		PreparePaymentResponse left = prepare(2, 2);
-		paymentConfirmService.confirm(1L, new ConfirmPaymentRequest("vv-1", paid.orderId(), paid.amount()));
+		paymentConfirmService.confirm(1L, new ConfirmPaymentRequest("mock-1", paid.orderId(), paid.amount()));
 		assertThat(paymentOf(paid)).containsEntry("status", "APPROVED").containsEntry("reconcile_result", null);
 		// 좌석을 잡은 지 15분이 지난 상태로 만든다.
 		assertThat(jdbc.update("UPDATE hold_group SET expires_at = ?", LocalDateTime.now().minusMinutes(6))).isEqualTo(2);

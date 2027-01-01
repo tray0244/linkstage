@@ -46,7 +46,7 @@ import com.linkstage.seat.service.SeatHoldService;
 
 // 대사 배치와 결제 승인이 겹쳐도, 환불된 결제에 예매가 남지 않고 예매가 된 좌석이 풀리지 않는지 확인한다.
 // 언제 겹치나: confirm.lua 뒤에 서버가 멈추면 좌석이 시간 제한 없이 RESERVED로 남는다. 그래서 15분이 지난 뒤에도 같은 승인을 다시 부를 수 있다.
-// 순서를 고정하려고 DB 쓰기 직전에 끼어들어 다른 스레드에서 상대를 끝까지 돌린다. 토스는 가짜(@MockitoBean)다.
+// 순서를 고정하려고 DB 쓰기 직전에 끼어들어 다른 스레드에서 상대를 끝까지 돌린다. 토스는 모의 결제(@MockitoBean)다.
 @Import(TestcontainersConfiguration.class)
 @SpringBootTest
 class PaymentReconcileRaceTest {

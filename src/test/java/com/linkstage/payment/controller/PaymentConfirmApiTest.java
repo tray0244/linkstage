@@ -50,7 +50,7 @@ import com.linkstage.payment.client.TossPaymentException;
 import com.linkstage.queue.repository.AdmissionTestHelper;
 import com.linkstage.show.SalesCloseTestHelper;
 
-// 결제 승인 API. 토스는 가짜(@MockitoBean)로 바꾼다. 진짜 토스는 부르지 않는다.
+// 결제 승인 API. 토스는 모의 결제(@MockitoBean)로 바꾼다. 진짜 토스는 부르지 않는다.
 // 시드의 1번 회차(좌석 1~20은 R석 110,000원, 21~50은 S석 88,000원)와 회원 1·2번으로 확인한다.
 // 회원 1이 좌석 1·21을 잡고 결제를 준비한다. 회원 2의 선점(좌석 3)과 READY 결제는 건드리면 안 되는 다른 데이터다.
 @Import(TestcontainersConfiguration.class)

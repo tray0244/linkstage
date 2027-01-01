@@ -40,7 +40,7 @@ import com.linkstage.queue.repository.AdmissionTestHelper;
 
 import jakarta.persistence.EntityManagerFactory;
 
-// 내 예매 목록 API. 예매는 실제 API(좌석 잡기 → 결제 준비 → 결제 승인)로 만든다. 토스만 가짜(@MockitoBean)다.
+// 내 예매 목록 API. 예매는 실제 API(좌석 잡기 → 결제 준비 → 결제 승인)로 만든다. 토스만 모의 결제(@MockitoBean)다.
 // 시드의 1번 회차(12-24 19시)와 2번 회차(12-25 19시), 회원 1·2번으로 확인한다. 좌석 1~20은 R석 110,000원, 21~50은 S석 88,000원이다.
 @Import(TestcontainersConfiguration.class)
 @SpringBootTest

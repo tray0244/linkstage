@@ -55,7 +55,7 @@ import com.linkstage.seat.dto.HoldRequest;
 import com.linkstage.seat.repository.SeatHoldStore;
 import com.linkstage.seat.service.SeatHoldService;
 
-// 대사 배치. 토스는 가짜(@MockitoBean)다. 테스트에서는 스케줄러가 스스로 돌지 않으므로 reconcileAll()을 직접 부른다.
+// 대사 배치. 토스는 모의 결제(@MockitoBean)다. 테스트에서는 스케줄러가 스스로 돌지 않으므로 reconcileAll()을 직접 부른다.
 // 시드의 1번 회차(좌석 1~20은 R석 110,000원)와 회원 1·2번으로 확인한다. 회원 1이 좌석 1·2를 잡고 결제를 준비한다.
 // 회원 2의 선점(좌석 3)과 READY 결제는 방금 만들어서 배치가 건드리면 안 되는 다른 데이터다.
 @Import(TestcontainersConfiguration.class)

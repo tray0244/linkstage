@@ -27,7 +27,7 @@ import org.springframework.web.client.RestClient;
 
 import com.linkstage.common.config.TossProperties;
 
-// 가짜 토스 서버(MockRestServiceServer)로 요청 모양과 오류 나누기를 본다. 진짜 토스는 부르지 않는다.
+// 토스 대신 답하는 서버(MockRestServiceServer)로 요청 모양과 오류 나누기를 본다. 진짜 토스는 부르지 않는다.
 class TossPaymentClientTest {
 
 	static final String BASE_URL = "https://toss.test";

@@ -48,7 +48,7 @@ import com.linkstage.seat.dto.HoldRequest;
 import com.linkstage.seat.service.SeatHoldService;
 
 // 장애를 섞은 결제 100건에서, 돈과 예매가 어긋난 결제를 대사 배치가 0건으로 만드는지 센다.
-// MySQL과 Redis는 진짜고 토스만 가짜(FakeToss)다. 그래서 이 건수는 진짜 토스에서 나온 것이 아니다.
+// MySQL과 Redis는 진짜고 토스만 모의 결제(MockToss)다. 그래서 이 건수는 진짜 토스에서 나온 것이 아니다.
 // 시드의 1·2번 회차에서 좌석 50개씩, 결제 하나에 좌석 하나를 쓴다.
 @Import(TestcontainersConfiguration.class)
 @SpringBootTest
@@ -58,7 +58,7 @@ class PaymentReconcileFaultTest {
 
 	private static final int SEATS_PER_SCHEDULE = 50;
 
-	private static final FakeToss TOSS = new FakeToss();
+	private static final MockToss TOSS = new MockToss();
 
 	@Autowired
 	PaymentReconcileScheduler scheduler;
@@ -178,7 +178,7 @@ class PaymentReconcileFaultTest {
 			default -> Scenario.PAID;
 		};
 		scenarios.put(orderId, scenario);
-		ConfirmPaymentRequest request = new ConfirmPaymentRequest(FakeToss.paymentKey(orderId), orderId, prepared.amount());
+		ConfirmPaymentRequest request = new ConfirmPaymentRequest(MockToss.paymentKey(orderId), orderId, prepared.amount());
 		switch (scenario) {
 			case LEFT -> {
 			}
@@ -263,8 +263,8 @@ class PaymentReconcileFaultTest {
 	static class ServerStopped extends Error {
 	}
 
-	// 승인한 결제를 주문 번호로 기억하는 가짜 토스
-	static class FakeToss extends TossPaymentClient {
+	// 승인한 결제를 주문 번호로 기억하는 모의 결제
+	static class MockToss extends TossPaymentClient {
 
 		final Map<String, TossPayment> payments = new HashMap<>();
 
@@ -277,7 +277,7 @@ class PaymentReconcileFaultTest {
 		// 환불에 성공한 주문. 두 번 환불하면 두 번 들어간다.
 		final List<String> refunds = new ArrayList<>();
 
-		FakeToss() {
+		MockToss() {
 			super(null, null);
 		}
 

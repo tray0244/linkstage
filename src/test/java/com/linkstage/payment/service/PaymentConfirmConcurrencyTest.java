@@ -51,7 +51,7 @@ import com.linkstage.seat.service.SeatHoldService;
 
 // 같은 결제 승인이 동시에 두 번 와도 확정은 한 번이고 예매 행이 겹치지 않는지 확인한다 (더블 클릭, 202 뒤 다시 누름).
 // 둘 중 하나의 DB 확정이 실패해도 환불과 예매가 함께 남지 않는지도 확인한다.
-// 토스는 가짜(@MockitoBean)다. 순서를 고정하려고 토스 응답과 DB 확정에 끼어든다.
+// 토스는 모의 결제(@MockitoBean)다. 순서를 고정하려고 토스 응답과 DB 확정에 끼어든다.
 // 회원 2의 선점(좌석 3)과 READY 결제는 건드리면 안 되는 다른 데이터다.
 @Import(TestcontainersConfiguration.class)
 @SpringBootTest
